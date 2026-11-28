@@ -196,14 +196,19 @@ async fn test_ui_ip_allowlist_enforcement() {
         stream_bus,
     );
 
-    let app = create_router(state);
+    let app = create_router(state.clone());
     tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
     });
 
     let client = reqwest::Client::new();
 
-    // 1. Request with disallowed IP in X-Forwarded-For -> 403 Forbidden
+    // 1. Request with disallowed peer -> 403 Forbidden
     let blocked_resp = client
         .get(format!("http://{}/ui", local_addr))
         .header("X-Forwarded-For", "203.0.113.50")
@@ -212,16 +217,25 @@ async fn test_ui_ip_allowlist_enforcement() {
         .unwrap();
     assert_eq!(blocked_resp.status(), reqwest::StatusCode::FORBIDDEN);
     let body = blocked_resp.text().await.unwrap();
-    assert!(body.contains("Access denied: client IP"));
+    assert!(body.contains("Client IP is not permitted"));
 
-    // 2. Request with allowed IP (10.5.20.1) in X-Forwarded-For -> 200 OK
+    // 2. Forwarding headers cannot make a disallowed peer appear allowlisted.
     let allowed_resp = client
         .get(format!("http://{}/ui", local_addr))
         .header("X-Forwarded-For", "10.5.20.1")
         .send()
         .await
         .unwrap();
-    assert_eq!(allowed_resp.status(), reqwest::StatusCode::OK);
+    assert_eq!(allowed_resp.status(), reqwest::StatusCode::FORBIDDEN);
+
+    state.config.write().basic.ui_ip_allowlist = vec!["127.0.0.1/32".to_string()];
+    let local_resp = client
+        .get(format!("http://{}/ui", local_addr))
+        .header("X-Forwarded-For", "203.0.113.50")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(local_resp.status(), reqwest::StatusCode::OK);
 }
 
 #[tokio::test]
@@ -579,18 +593,23 @@ async fn test_ui_ip_allowlist_fails_closed_and_jwt_coexistence() {
 
     let app = create_router(state);
     tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
     });
 
     let client = reqwest::Client::new();
 
-    // 1. Without ConnectInfo or X-Forwarded-For, allowlist must fail closed (403 Forbidden), NOT default to 127.0.0.1
+    // The real loopback peer satisfies the allowlist without forwarded headers.
     let no_ip_resp = client
         .get(format!("http://{}/ui", local_addr))
         .send()
         .await
         .unwrap();
-    assert_eq!(no_ip_resp.status(), reqwest::StatusCode::FORBIDDEN);
+    assert_eq!(no_ip_resp.status(), reqwest::StatusCode::OK);
 
     // 2. With basic.authentication = true AND ui_password set, Bearer <ui_password> must succeed
     let auth_resp = client

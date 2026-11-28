@@ -4712,7 +4712,7 @@
 
           <div>
             <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px;">
-              Console Password or JWT / Fleet Token <span style="color:var(--rose-dot)">*</span>
+              Console Password or JWT <span style="color:var(--rose-dot)">*</span>
             </label>
             <div style="display: flex; gap: 8px;">
               <input type="password" id="console-auth-input" class="text-input" placeholder="Enter password or RS256 token..." style="flex: 1; font-family: var(--font-mono); font-size: 13px;" onkeydown="if(event.key==='Enter') submitConsoleAuth()" />
@@ -4721,8 +4721,8 @@
           </div>
 
           <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; color: var(--text-secondary);">
-            <input type="checkbox" id="console-auth-remember" checked />
-            <span>Keep me authenticated on this workstation (session storage)</span>
+            <input type="checkbox" id="console-auth-remember" />
+            <span>Keep me authenticated for this browser tab (session storage)</span>
           </label>
 
           <div id="console-auth-error" style="display: none; padding: 8px 12px; border-radius: 6px; background: #fef2f2; border: 1px solid #fecaca; color: #dc2626; font-size: 12px;"></div>
@@ -4852,26 +4852,28 @@
     }
 
     // --- Console Auth & Access Control ---
+    let consoleAuthToken = '';
+    try { localStorage.removeItem('rekuiper_console_token'); } catch (_) { /* storage may be disabled */ }
     function getAuthToken() {
-      return sessionStorage.getItem('rekuiper_console_token') || localStorage.getItem('rekuiper_console_token') || '';
+      return consoleAuthToken || sessionStorage.getItem('rekuiper_console_token') || '';
     }
 
-    function setAuthToken(token, remember = true) {
+    function setAuthToken(token, remember = false) {
+      consoleAuthToken = token || '';
       if (!token) {
         sessionStorage.removeItem('rekuiper_console_token');
-        localStorage.removeItem('rekuiper_console_token');
         return;
       }
       if (remember) {
-        localStorage.setItem('rekuiper_console_token', token);
-      } else {
         sessionStorage.setItem('rekuiper_console_token', token);
+      } else {
+        sessionStorage.removeItem('rekuiper_console_token');
       }
     }
 
     function clearAuthToken() {
+      consoleAuthToken = '';
       sessionStorage.removeItem('rekuiper_console_token');
-      localStorage.removeItem('rekuiper_console_token');
     }
 
     function toggleConsolePasswordVisibility() {
@@ -4910,7 +4912,7 @@
 
     async function submitConsoleAuth() {
       const input = document.getElementById('console-auth-input');
-      const remember = document.getElementById('console-auth-remember')?.checked ?? true;
+      const remember = document.getElementById('console-auth-remember')?.checked ?? false;
       const errBox = document.getElementById('console-auth-error');
       const val = (input?.value || '').trim();
 
@@ -4928,7 +4930,7 @@
         const res = await fetch('/api/ui/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: val })
+          body: JSON.stringify({ token: val })
         });
 
         if (res.ok) {
@@ -4939,7 +4941,7 @@
           closeConsoleAuthModal(true);
           await checkConsoleAuthStatus();
         } else {
-          // If login endpoint rejected, verify if it is a raw RS256 JWT
+          // Keep compatibility with servers that lack the console login endpoint.
           const probe = await fetch('/rules', {
             headers: { 'Authorization': `Bearer ${val}` }
           });
@@ -5287,12 +5289,12 @@
 
         const toggleBtn = state.declarativeMode
           ? ''
-          : `<button class="btn btn-sm" onclick="event.stopPropagation(); toggleRuleState('${escapeHtml(r.id)}', ${isRunning})">
+          : `<button class="btn btn-sm" onclick="event.stopPropagation(); toggleRuleState(${jsArg(r.id)}, ${isRunning})">
                ${isRunning ? 'Stop' : 'Start'}
              </button>`;
 
         return `
-          <tr class="clickable-row ${isSelected ? 'selected-row' : ''}" onclick="selectRule('${escapeHtml(r.id)}')">
+          <tr class="clickable-row ${isSelected ? 'selected-row' : ''}" onclick="selectRule(${jsArg(r.id)})">
             <td style="font-family: var(--font-mono); font-weight: 600;">${escapeHtml(r.id)}</td>
             <td>${statusBadge}</td>
             <td class="tabular">${fmtNum(rIn)} <span class="rate-pill">(${inRate}/s)</span></td>
@@ -5302,9 +5304,9 @@
             <td>${dlqCell}</td>
             <td style="text-align: right;">
               <div style="display: inline-flex; gap: 6px;">
-                <button class="btn btn-sm" title="Open in 3-Step Designer" style="background: #1e293b; color: #a78bfa; border-color: #8b5cf6;" onclick="event.stopPropagation(); openExistingRuleDesigner('${escapeHtml(r.id)}')">Designer 🪄</button>
-                <button class="btn btn-sm" title="Edit in Visual Studio" style="background: #1e293b; color: #fb923c; border-color: #ea580c;" onclick="event.stopPropagation(); loadRuleIntoStudio('${escapeHtml(r.id)}')">Studio 🎨</button>
-                <button class="btn btn-sm" onclick="event.stopPropagation(); selectRule('${escapeHtml(r.id)}')">Inspect</button>
+                <button class="btn btn-sm" title="Open in 3-Step Designer" style="background: #1e293b; color: #a78bfa; border-color: #8b5cf6;" onclick="event.stopPropagation(); openExistingRuleDesigner(${jsArg(r.id)})">Designer 🪄</button>
+                <button class="btn btn-sm" title="Edit in Visual Studio" style="background: #1e293b; color: #fb923c; border-color: #ea580c;" onclick="event.stopPropagation(); loadRuleIntoStudio(${jsArg(r.id)})">Studio 🎨</button>
+                <button class="btn btn-sm" onclick="event.stopPropagation(); selectRule(${jsArg(r.id)})">Inspect</button>
                 ${toggleBtn}
               </div>
             </td>
@@ -5457,8 +5459,8 @@
                 <td style="color:var(--text-secondary);font-family:var(--font-mono);font-size:12px;">${escapeHtml(detail)}</td>
                 <td style="text-align: right;">
                   <div style="display: inline-flex; gap: 6px;">
-                    <button class="btn btn-sm" onclick="openExistingStreamDesigner('stream', '${escapeHtml(name)}')" title="Edit / View Stream">Edit</button>
-                    <button class="btn btn-sm" style="color:var(--rose-text);" onclick="deleteCatalogItem('stream', '${escapeHtml(name)}')" title="Delete Stream">Delete</button>
+                    <button class="btn btn-sm" onclick="openExistingStreamDesigner('stream', ${jsArg(name)})" title="Edit / View Stream">Edit</button>
+                    <button class="btn btn-sm" style="color:var(--rose-text);" onclick="deleteCatalogItem('stream', ${jsArg(name)})" title="Delete Stream">Delete</button>
                   </div>
                 </td>
               </tr>`;
@@ -5476,8 +5478,8 @@
                 <td style="color:var(--text-secondary);font-family:var(--font-mono);font-size:12px;">${escapeHtml(detail)}</td>
                 <td style="text-align: right;">
                   <div style="display: inline-flex; gap: 6px;">
-                    <button class="btn btn-sm" onclick="openExistingStreamDesigner('table', '${escapeHtml(name)}')" title="Edit / View Table">Edit</button>
-                    <button class="btn btn-sm" style="color:var(--rose-text);" onclick="deleteCatalogItem('table', '${escapeHtml(name)}')" title="Delete Table">Delete</button>
+                    <button class="btn btn-sm" onclick="openExistingStreamDesigner('table', ${jsArg(name)})" title="Edit / View Table">Edit</button>
+                    <button class="btn btn-sm" style="color:var(--rose-text);" onclick="deleteCatalogItem('table', ${jsArg(name)})" title="Delete Table">Delete</button>
                   </div>
                 </td>
               </tr>`;
@@ -5557,6 +5559,13 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    // Encode a value for a JavaScript expression inside an HTML attribute.
+    // HTML escaping alone is insufficient because entity decoding happens
+    // before the inline handler is parsed as JavaScript.
+    function jsArg(value) {
+      return escapeHtml(JSON.stringify(String(value)));
     }
 
     // =========================================================================
@@ -5878,7 +5887,7 @@
                   <div class="palette-card-sub">${escapeHtml(node.type)}</div>
                 </div>
               </div>
-              <button class="palette-add-btn" onclick="addNodeToCanvasCenter('${node.type}', '${node.category}')" title="Add to canvas">+</button>
+              <button class="palette-add-btn" onclick="addNodeToCanvasCenter(${jsArg(node.type)}, ${jsArg(node.category)})" title="Add to canvas">+</button>
             </div>
           `;
         }
@@ -6175,7 +6184,7 @@
           <div class="form-group">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
               <label class="form-label" style="color: #94a3b8; font-weight: 600;">Dynamic Branch Routing Rules</label>
-              <button class="btn btn-sm" onclick="addSwitchBranch('${node.id}')" style="background: #1e293b; color: #fb923c; border: 1px solid #ea580c; font-size: 11px; padding: 2px 6px;">+ Add Branch</button>
+              <button class="btn btn-sm" onclick="addSwitchBranch(${jsArg(node.id)})" style="background: #1e293b; color: #fb923c; border: 1px solid #ea580c; font-size: 11px; padding: 2px 6px;">+ Add Branch</button>
             </div>
             <div id="switch-branches-list" style="display: flex; flex-direction: column; gap: 6px;">
         `;
@@ -6257,8 +6266,8 @@
           <div class="form-group">
             <label class="form-label" style="color: #94a3b8; font-family: var(--font-mono); font-size: 11px;">${escapeHtml(key)}</label>
             ${isJson
-              ? `<textarea class="text-input" style="background: #060911; color: #f8fafc; border-color: #1e293b; font-family: var(--font-mono); min-height: 80px; font-size: 11.5px;" onchange="updateNodeProp('${key}', this.value, true)">${escapeHtml(valStr)}</textarea>`
-              : `<input type="text" class="text-input" style="background: #060911; color: #f8fafc; border-color: #1e293b; font-family: var(--font-mono); font-size: 12px;" value="${escapeHtml(valStr)}" onchange="updateNodeProp('${key}', this.value, false)" />`
+              ? `<textarea class="text-input" style="background: #060911; color: #f8fafc; border-color: #1e293b; font-family: var(--font-mono); min-height: 80px; font-size: 11.5px;" onchange="updateNodeProp(${jsArg(key)}, this.value, true)">${escapeHtml(valStr)}</textarea>`
+              : `<input type="text" class="text-input" style="background: #060911; color: #f8fafc; border-color: #1e293b; font-family: var(--font-mono); font-size: 12px;" value="${escapeHtml(valStr)}" onchange="updateNodeProp(${jsArg(key)}, this.value, false)" />`
             }
           </div>
         `;
@@ -6505,7 +6514,7 @@
             stroke-width="16"
             fill="none"
             style="cursor: pointer;"
-            onclick="selectEdge('${edge.id}')"
+            onclick="selectEdge(${jsArg(edge.id)})"
           />
         `;
 
@@ -6527,7 +6536,7 @@
             class="studio-wire ${isSelected ? 'selected' : ''}"
             d="${d}"
             marker-end="${marker}"
-            onclick="selectEdge('${edge.id}')"
+            onclick="selectEdge(${jsArg(edge.id)})"
           >
             <title>${edge.fromNode} [p${edge.fromPort}] ➔ ${edge.toNode}</title>
           </path>
@@ -7693,8 +7702,8 @@
               ${r.last_error ? escapeHtml(r.last_error) : 'Healthy &mdash; Watchdog clear'}
             </td>
             <td style="text-align: right; white-space: nowrap;">
-              ${canPromote ? `<button class="btn btn-sm btn-primary" onclick="promoteRollout('${escapeHtml(r.rollout_id)}')" title="Promote to next stage or 100% Production">Promote &rarr;</button>` : ''}
-              ${canRollback ? `<button class="btn btn-sm btn-danger" onclick="rollbackRollout('${escapeHtml(r.rollout_id)}')" title="Halt rollout immediately">Halt / Rollback</button>` : ''}
+              ${canPromote ? `<button class="btn btn-sm btn-primary" onclick="promoteRollout(${jsArg(r.rollout_id)})" title="Promote to next stage or 100% Production">Promote &rarr;</button>` : ''}
+              ${canRollback ? `<button class="btn btn-sm btn-danger" onclick="rollbackRollout(${jsArg(r.rollout_id)})" title="Halt rollout immediately">Halt / Rollback</button>` : ''}
               ${!canPromote && !canRollback ? `<span style="font-size: 11px; color: var(--text-faint);">Complete</span>` : ''}
             </td>
           </tr>
@@ -7780,7 +7789,7 @@
             <td class="tabular">${rulesRunning} / ${rulesTotal} rules (${dlqText} DLQ)</td>
             <td class="tabular" style="font-size: 12px; color: var(--text-muted);">${heartbeatTime}</td>
             <td style="text-align: right;">
-              <button class="btn btn-sm btn-primary" onclick="openRemoteInspectModal('${escapeHtml(d.device_id)}')">
+              <button class="btn btn-sm btn-primary" onclick="openRemoteInspectModal(${jsArg(d.device_id)})">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                 Remote Inspect
               </button>
@@ -8491,7 +8500,7 @@
       }
 
       container.innerHTML = fields.map(f => `
-        <button type="button" class="field-pill" onclick="appendFieldToRuleQuery('${escapeHtml(f)}')" title="Add '${escapeHtml(f)}' to SELECT statement">+ ${escapeHtml(f)}</button>
+        <button type="button" class="field-pill" onclick="appendFieldToRuleQuery(${jsArg(f)})" title="Add '${escapeHtml(f)}' to SELECT statement">+ ${escapeHtml(f)}</button>
       `).join('');
     }
 
@@ -9811,13 +9820,13 @@
               const isRevealed = Boolean(propFormPasswordStates[pwKey]);
               fieldControlHtml = `
                 <div class="prop-password-wrap">
-                  <input type="${isRevealed ? 'text' : 'password'}" id="pf-input-${instanceKey}-${name}" class="text-input" style="font-family:var(--font-mono); font-size:12px;" value="${escapeHtml(String(val))}" placeholder="••••••••" oninput="onPropFormFieldChange('${instanceKey}', '${name}', this.value)" />
-                  <button type="button" class="prop-eye-btn" id="pf-eyebtn-${instanceKey}-${name}" onclick="togglePropFormPassword('${instanceKey}', '${name}')" title="${isRevealed ? 'Hide' : 'Show'} password">${isRevealed ? '🙈' : '👁'}</button>
+                  <input type="${isRevealed ? 'text' : 'password'}" id="pf-input-${escapeHtml(instanceKey)}-${escapeHtml(name)}" class="text-input" style="font-family:var(--font-mono); font-size:12px;" value="${escapeHtml(String(val))}" placeholder="••••••••" oninput="onPropFormFieldChange(${jsArg(instanceKey)}, ${jsArg(name)}, this.value)" />
+                  <button type="button" class="prop-eye-btn" id="pf-eyebtn-${escapeHtml(instanceKey)}-${escapeHtml(name)}" onclick="togglePropFormPassword(${jsArg(instanceKey)}, ${jsArg(name)})" title="${isRevealed ? 'Hide' : 'Show'} password">${isRevealed ? '🙈' : '👁'}</button>
                 </div>
               `;
             } else if (ctrl === 'select' && Array.isArray(p.values)) {
               fieldControlHtml = `
-                <select id="pf-input-${instanceKey}-${name}" class="select-input" style="width:100%; font-size:12px;" onchange="onPropFormFieldChange('${instanceKey}', '${name}', this.value)">
+                <select id="pf-input-${escapeHtml(instanceKey)}-${escapeHtml(name)}" class="select-input" style="width:100%; font-size:12px;" onchange="onPropFormFieldChange(${jsArg(instanceKey)}, ${jsArg(name)}, this.value)">
                   ${p.values.map(opt => `<option value="${escapeHtml(String(opt))}" ${String(opt) === String(val) ? 'selected' : ''}>${escapeHtml(String(opt))}</option>`).join('')}
                 </select>
               `;
@@ -9826,7 +9835,7 @@
               fieldControlHtml = `
                 <div class="prop-switch-wrap">
                   <label class="prop-switch">
-                    <input type="checkbox" id="pf-input-${instanceKey}-${name}" ${checked ? 'checked' : ''} onchange="onPropFormFieldChange('${instanceKey}', '${name}', this.checked)" />
+                    <input type="checkbox" id="pf-input-${escapeHtml(instanceKey)}-${escapeHtml(name)}" ${checked ? 'checked' : ''} onchange="onPropFormFieldChange(${jsArg(instanceKey)}, ${jsArg(name)}, this.checked)" />
                     <span class="prop-switch-slider"></span>
                   </label>
                   <span style="font-size: 11px; color: var(--text-secondary);">${checked ? 'Enabled' : 'Disabled'}</span>
@@ -9834,15 +9843,15 @@
               `;
             } else if (ctrl === 'number') {
               fieldControlHtml = `
-                <input type="number" id="pf-input-${instanceKey}-${name}" class="text-input" style="width:100%; font-family:var(--font-mono); font-size:12px;" value="${escapeHtml(String(val))}" oninput="onPropFormFieldChange('${instanceKey}', '${name}', this.value === '' ? '' : Number(this.value))" />
+                <input type="number" id="pf-input-${escapeHtml(instanceKey)}-${escapeHtml(name)}" class="text-input" style="width:100%; font-family:var(--font-mono); font-size:12px;" value="${escapeHtml(String(val))}" oninput="onPropFormFieldChange(${jsArg(instanceKey)}, ${jsArg(name)}, this.value === '' ? '' : Number(this.value))" />
               `;
             } else if (ctrl === 'textarea') {
               fieldControlHtml = `
-                <textarea id="pf-input-${instanceKey}-${name}" class="text-input" style="width:100%; height:75px; font-family:var(--font-mono); font-size:11px; resize:vertical;" placeholder="${escapeHtml(rawHint)}" oninput="onPropFormFieldChange('${instanceKey}', '${name}', this.value)">${escapeHtml(typeof val === 'object' ? JSON.stringify(val, null, 2) : String(val))}</textarea>
+                <textarea id="pf-input-${escapeHtml(instanceKey)}-${escapeHtml(name)}" class="text-input" style="width:100%; height:75px; font-family:var(--font-mono); font-size:11px; resize:vertical;" placeholder="${escapeHtml(rawHint)}" oninput="onPropFormFieldChange(${jsArg(instanceKey)}, ${jsArg(name)}, this.value)">${escapeHtml(typeof val === 'object' ? JSON.stringify(val, null, 2) : String(val))}</textarea>
               `;
             } else {
               fieldControlHtml = `
-                <input type="text" id="pf-input-${instanceKey}-${name}" class="text-input" style="width:100%; font-family:var(--font-mono); font-size:12px;" value="${escapeHtml(String(val))}" placeholder="${escapeHtml(rawHint)}" oninput="onPropFormFieldChange('${instanceKey}', '${name}', this.value)" />
+                <input type="text" id="pf-input-${escapeHtml(instanceKey)}-${escapeHtml(name)}" class="text-input" style="width:100%; font-family:var(--font-mono); font-size:12px;" value="${escapeHtml(String(val))}" placeholder="${escapeHtml(rawHint)}" oninput="onPropFormFieldChange(${jsArg(instanceKey)}, ${jsArg(name)}, this.value)" />
               `;
             }
 
@@ -9991,9 +10000,9 @@
             </td>
             <td style="text-align: right;">
               <div style="display: inline-flex; gap: 6px;">
-                <button class="btn btn-sm" onclick="testConnectionPreflight('${escapeHtml(String(id))}')" title="Test Connection ⚡">Test ⚡</button>
-                <button class="btn btn-sm" onclick="openExistingConnectionModal('${escapeHtml(String(id))}')" title="Edit Connection">Edit ✏</button>
-                <button class="btn btn-sm" style="color:var(--rose-text);" onclick="deleteConnectionSafe('${escapeHtml(String(id))}')" title="Delete Connection">Delete 🗑</button>
+                <button class="btn btn-sm" onclick="testConnectionPreflight(${jsArg(id)})" title="Test Connection ⚡">Test ⚡</button>
+                <button class="btn btn-sm" onclick="openExistingConnectionModal(${jsArg(id)})" title="Edit Connection">Edit ✏</button>
+                <button class="btn btn-sm" style="color:var(--rose-text);" onclick="deleteConnectionSafe(${jsArg(id)})" title="Delete Connection">Delete 🗑</button>
               </div>
             </td>
           </tr>
@@ -10275,7 +10284,7 @@
       }
 
       listEl.innerHTML = filtered.map(k => `
-        <div class="confkey-item ${k === confKeysState.selectedKey ? 'active' : ''}" onclick="selectConfKey('${escapeHtml(k)}')">
+        <div class="confkey-item ${k === confKeysState.selectedKey ? 'active' : ''}" onclick="selectConfKey(${jsArg(k)})">
           <span style="font-family:var(--font-mono); font-size:12px;">${escapeHtml(k)}</span>
           <span class="badge badge-slate" style="font-size:9px;">${escapeHtml(confKeysState.type)}</span>
         </div>
@@ -10919,9 +10928,9 @@ message TagValue {
             </td>
             <td style="text-align: right;">
               <div style="display: inline-flex; gap: 6px;">
-                <button class="btn btn-sm" onclick="openSchemaInspectorModal('${escapeHtml(s.kind)}', '${escapeHtml(s.name)}')" title="Inspect Full Contract 🔍">Inspect 🔍</button>
-                <button class="btn btn-sm" onclick="openEditSchemaModal('${escapeHtml(s.kind)}', '${escapeHtml(s.name)}')" title="Edit Schema ✏">Edit ✏</button>
-                <button class="btn btn-sm" style="color:var(--rose-text);" onclick="deleteSchemaWithRefGuard('${escapeHtml(s.kind)}', '${escapeHtml(s.name)}')" title="Drop Schema 🗑">Delete 🗑</button>
+                <button class="btn btn-sm" onclick="openSchemaInspectorModal(${jsArg(s.kind)}, ${jsArg(s.name)})" title="Inspect Full Contract 🔍">Inspect 🔍</button>
+                <button class="btn btn-sm" onclick="openEditSchemaModal(${jsArg(s.kind)}, ${jsArg(s.name)})" title="Edit Schema ✏">Edit ✏</button>
+                <button class="btn btn-sm" style="color:var(--rose-text);" onclick="deleteSchemaWithRefGuard(${jsArg(s.kind)}, ${jsArg(s.name)})" title="Drop Schema 🗑">Delete 🗑</button>
               </div>
             </td>
           </tr>
@@ -11517,8 +11526,8 @@ message TagValue {
             <td><span class="badge badge-emerald">Active / Loaded</span></td>
             <td style="text-align: right;">
               <div style="display: inline-flex; gap: 6px;">
-                <button class="btn btn-sm" onclick="openPluginInspectModal('${escapeHtml(p.name)}', '${p.type}')">Inspect 🔍</button>
-                <button class="btn btn-sm" style="color: var(--rose-text);" onclick="deletePlugin('${p.type}', '${escapeHtml(p.name)}')">Uninstall 🗑</button>
+                <button class="btn btn-sm" onclick="openPluginInspectModal(${jsArg(p.name)}, ${jsArg(p.type)})">Inspect 🔍</button>
+                <button class="btn btn-sm" style="color: var(--rose-text);" onclick="deletePlugin(${jsArg(p.type)}, ${jsArg(p.name)})">Uninstall 🗑</button>
               </div>
             </td>
           </tr>`;
@@ -11626,8 +11635,8 @@ message TagValue {
           <td style="font-size: 12px; color: var(--text-secondary);">${escapeHtml(u.description || '(no description)')}</td>
           <td style="text-align: right;">
             <div style="display: inline-flex; gap: 6px;">
-              <button class="btn btn-sm" onclick="openJsUdfModal('${escapeHtml(u.id)}')">Edit &amp; Sandbox ✏</button>
-              <button class="btn btn-sm" style="color: var(--rose-text);" onclick="deleteJsUdf('${escapeHtml(u.id)}')">Delete 🗑</button>
+              <button class="btn btn-sm" onclick="openJsUdfModal(${jsArg(u.id)})">Edit &amp; Sandbox ✏</button>
+              <button class="btn btn-sm" style="color: var(--rose-text);" onclick="deleteJsUdf(${jsArg(u.id)})">Delete 🗑</button>
             </div>
           </td>
         </tr>`).join('');
@@ -11660,7 +11669,7 @@ message TagValue {
             <div style="font-size: 11px; color: var(--text-secondary); line-height: 1.3;">${escapeHtml(f.description || '')}</div>
             <div style="display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 4px; border-top: 1px dashed var(--border);">
               <code style="font-size: 10px; color: var(--text-muted);">${escapeHtml(example)}</code>
-              <button type="button" class="btn btn-xs" onclick="copySqlExpression('${escapeHtml(example)}')" title="Copy example snippet">Copy 📋</button>
+              <button type="button" class="btn btn-xs" onclick="copySqlExpression(${jsArg(example)})" title="Copy example snippet">Copy 📋</button>
             </div>
           </div>`;
       }).join('');
@@ -11875,7 +11884,7 @@ message TagValue {
               <td><code style="font-size: 12px; color: var(--text-secondary);">${escapeHtml(addr)}</code></td>
               <td><span class="badge badge-indigo">${escapeHtml(ifaces)}</span></td>
               <td style="text-align: right;">
-                <button class="btn btn-sm" style="color: var(--rose-text);" onclick="deleteService('${escapeHtml(s.name)}')">Delete 🗑</button>
+                <button class="btn btn-sm" style="color: var(--rose-text);" onclick="deleteService(${jsArg(s.name)})">Delete 🗑</button>
               </td>
             </tr>`;
         }).join('');
@@ -11992,8 +12001,8 @@ message TagValue {
             <td><span class="badge badge-slate">${escapeHtml(hint)}</span></td>
             <td style="text-align: right;">
               <div style="display: inline-flex; gap: 6px;">
-                <button class="btn btn-sm" onclick="copyUploadFilePath('${escapeHtml(edgePath)}')">Copy Path 📋</button>
-                <button class="btn btn-sm" style="color: var(--rose-text);" onclick="deleteUploadFile('${escapeHtml(name)}')">Delete 🗑</button>
+                <button class="btn btn-sm" onclick="copyUploadFilePath(${jsArg(edgePath)})">Copy Path 📋</button>
+                <button class="btn btn-sm" style="color: var(--rose-text);" onclick="deleteUploadFile(${jsArg(name)})">Delete 🗑</button>
               </div>
             </td>
           </tr>`;

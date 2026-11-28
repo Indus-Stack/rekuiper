@@ -185,12 +185,12 @@ rekuiper implements the eKuiper REST API, SQL dialect, rule format, and `kuiper`
 | Method | Command or link |
 | :--- | :--- |
 | Docker | `docker run -d -p 9081:9081 indusstack/rekuiper:1.0.0-rc5` |
-| Docker Compose | `docker compose -f deploy/docker/docker-compose.yml up -d` |
+| Docker Compose | `REKUIPER_UI_PASSWORD=<unique-16+-character-secret> docker compose -f deploy/docker/docker-compose.yml up -d` |
 | Kubernetes | `helm install rekuiper deploy/chart/rekuiper` ([chart docs](deploy/chart/rekuiper/README.md)) |
 | Binaries | [Releases](https://github.com/Indus-Stack/rekuiper/releases) |
 | Source | `cargo build --release -p kuiperd` |
 
-The Docker image listens on all interfaces. A binary that you run directly listens on `127.0.0.1` by default. Ports, TLS, and authentication: [Installation and Deployment](docs/en_US/installation.md).
+The Docker image listens inside the container on all interfaces and requires a management password when exposed. Compose publishes management ports to host loopback. A binary that you run directly listens on `127.0.0.1` by default. Terminate HTTPS at a trusted reverse proxy; native REST TLS is not implemented. Ports and authentication: [Installation and Deployment](docs/en_US/installation.md).
 
 ---
 

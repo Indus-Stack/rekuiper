@@ -101,7 +101,12 @@ impl HttpPullSource {
         schedule: crate::scheduling::PollScheduleConfig,
     ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
-            let client = reqwest::Client::new();
+            let client = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(std::time::Duration::from_secs(5))
+                .timeout(std::time::Duration::from_secs(15))
+                .build()
+                .expect("valid bounded HTTP pull client");
             let clock = rekuiper_core::contracts::clock::RealClock::default();
             let cancellation = rekuiper_core::contracts::clock::DeadlineCancellation::default();
             let cancel_bridge = cancellation.clone();
@@ -165,9 +170,23 @@ impl HttpPullSource {
         let resp = resp
             .error_for_status()
             .with_context(|| format!("HTTP pull request to {} failed", self.config.url))?;
-        let payload: Value = resp
-            .json()
-            .await
+        const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+        const MAX_RESPONSE_RECORDS: usize = 10_000;
+        if resp
+            .content_length()
+            .is_some_and(|size| size > MAX_RESPONSE_BYTES as u64)
+        {
+            bail!("HTTP pull response exceeds 4 MiB limit");
+        }
+        let mut resp = resp;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp.chunk().await? {
+            if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+                bail!("HTTP pull response exceeds 4 MiB limit");
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let payload: Value = serde_json::from_slice(&bytes)
             .with_context(|| format!("HTTP pull response from {} is not JSON", self.config.url))?;
         let rec_meta = Arc::new(RecordMeta {
             topic: None,
@@ -181,6 +200,9 @@ impl HttpPullSource {
                 Ok(vec![rec])
             }
             Value::Array(items) => {
+                if items.len() > MAX_RESPONSE_RECORDS {
+                    bail!("HTTP pull response exceeds 10000 record limit");
+                }
                 let mut records = Vec::new();
                 for item in items {
                     if let Value::Object(map) = item {

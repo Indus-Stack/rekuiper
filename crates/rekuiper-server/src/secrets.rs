@@ -21,11 +21,7 @@ pub fn mask_secrets(value: &mut Value) {
         Value::Object(map) => {
             for (k, v) in map.iter_mut() {
                 if is_sensitive_key(k) {
-                    if let Value::String(s) = v {
-                        if !s.is_empty() {
-                            *v = Value::String("******".to_string());
-                        }
-                    }
+                    mask_all_strings(v);
                 } else {
                     mask_secrets(v);
                 }
@@ -36,8 +32,51 @@ pub fn mask_secrets(value: &mut Value) {
                 mask_secrets(v);
             }
         }
+        Value::String(s) => {
+            if let Some(redacted) = redact_url_credentials(s) {
+                *s = redacted;
+            }
+        }
         _ => {}
     }
+}
+
+fn mask_all_strings(value: &mut Value) {
+    match value {
+        Value::String(s) if !s.is_empty() => *s = "******".to_string(),
+        Value::Object(map) => map.values_mut().for_each(mask_all_strings),
+        Value::Array(items) => items.iter_mut().for_each(mask_all_strings),
+        _ => {}
+    }
+}
+
+fn redact_url_credentials(input: &str) -> Option<String> {
+    let mut url = reqwest::Url::parse(input).ok()?;
+    let mut changed = false;
+    if !url.username().is_empty() {
+        url.set_username("******").ok()?;
+        changed = true;
+    }
+    if url.password().is_some() {
+        url.set_password(Some("******")).ok()?;
+        changed = true;
+    }
+    let mut query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+    for (key, value) in &mut query {
+        if is_sensitive_key(key)
+            || matches!(
+                key.to_ascii_lowercase().as_str(),
+                "key" | "sig" | "signature" | "auth"
+            )
+        {
+            *value = "******".to_string();
+            changed = true;
+        }
+    }
+    if changed && url.query().is_some() {
+        url.query_pairs_mut().clear().extend_pairs(query);
+    }
+    changed.then(|| url.to_string())
 }
 
 /// When updating an entity, if the incoming payload contains the masked placeholder "******",

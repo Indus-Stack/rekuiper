@@ -470,24 +470,9 @@ pub fn ip_matches_entry(client_ip: &std::net::IpAddr, entry: &str) -> bool {
 }
 
 pub fn extract_client_ip(
-    headers: &axum::http::HeaderMap,
+    _headers: &axum::http::HeaderMap,
     peer_addr: Option<std::net::SocketAddr>,
 ) -> Option<std::net::IpAddr> {
-    let trust_forwarded = peer_addr.map(|a| a.ip().is_loopback()).unwrap_or(true);
-    if trust_forwarded {
-        if let Some(x_forwarded) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-            if let Some(first_ip) = x_forwarded.split(',').next() {
-                if let Ok(ip) = first_ip.trim().parse::<std::net::IpAddr>() {
-                    return Some(ip);
-                }
-            }
-        }
-        if let Some(x_real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-            if let Ok(ip) = x_real_ip.trim().parse::<std::net::IpAddr>() {
-                return Some(ip);
-            }
-        }
-    }
     peer_addr.map(|a| a.ip())
 }
 
@@ -566,15 +551,13 @@ pub async fn ui_auth_status(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let cfg = state.config.read();
-    let auth_required = cfg.basic.authentication
-        || cfg.basic.fleet_token.is_some()
-        || cfg.basic.ui_password.is_some();
+    let auth_required = cfg.basic.authentication || cfg.basic.ui_password.is_some();
     (
         axum::http::StatusCode::OK,
         axum::Json(serde_json::json!({
             "auth_required": auth_required,
             "has_jwt": cfg.basic.authentication,
-            "has_fleet_token": cfg.basic.fleet_token.is_some(),
+            "has_fleet_token": false,
             "has_ui_password": cfg.basic.ui_password.is_some(),
             "enable_ui": cfg.basic.enable_ui,
             "version": state.version,
@@ -607,21 +590,18 @@ pub async fn ui_login(
         }
     }
 
-    // 2. Check fleet token (constant-time)
-    if let Some(ref ft) = cfg.basic.fleet_token {
-        if crate::state::constant_time_eq(token, ft) {
-            return (
-                axum::http::StatusCode::OK,
-                axum::Json(serde_json::json!({ "status": "ok", "token": token })),
-            )
-                .into_response();
-        }
-    }
-
-    // 3. Check JWT token
+    // 2. Check JWT token
     if cfg.basic.authentication {
         if let Some(key_der) = load_auth_public_key() {
-            if verify_jwt_raw(token, &key_der).is_ok() {
+            if crate::state::verify_jwt_with_policy(
+                token,
+                &key_der,
+                cfg.basic.jwt_issuer.as_deref(),
+                cfg.basic.jwt_audience.as_deref(),
+                cfg.basic.jwt_max_ttl_seconds,
+            )
+            .is_ok()
+            {
                 return (
                     axum::http::StatusCode::OK,
                     axum::Json(serde_json::json!({ "status": "ok", "token": token })),

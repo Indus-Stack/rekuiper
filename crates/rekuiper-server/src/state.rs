@@ -667,29 +667,46 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool {
     std::hint::black_box(diff) == 0
 }
 
-/// JWT authorization guard for deployments with `basic.authentication:
-/// true`. eKuiper accepts only a raw RS256 JWT (no `Bearer ` prefix); `/`
-/// and `/ping` stay public. When `ui_password` or `fleet_token` are also
-/// configured, valid UI/fleet tokens are accepted alongside JWT.
+/// Management API authorization. Fleet device credentials are scoped to
+/// `/fleet/ws` and never grant management API access.
 pub async fn auth_guard(
     State(state): State<AppState>,
     request: axum::http::Request<axum::body::Body>,
     next: axum::middleware::Next,
 ) -> Response {
-    let (auth_enabled, fleet_token, ui_password) = {
+    let (auth_enabled, ui_password, ip_allowlist, jwt_issuer, jwt_audience, jwt_max_ttl_seconds) = {
         let cfg = state.config.read();
         (
             cfg.basic.authentication,
-            cfg.basic.fleet_token.clone(),
             cfg.basic.ui_password.clone(),
+            cfg.basic.ui_ip_allowlist.clone(),
+            cfg.basic.jwt_issuer.clone(),
+            cfg.basic.jwt_audience.clone(),
+            cfg.basic.jwt_max_ttl_seconds,
         )
     };
-
-    if !auth_enabled && fleet_token.is_none() && ui_password.is_none() {
+    let path = request.uri().path();
+    if path == "/fleet/ws" {
         return next.run(request).await;
     }
-
-    let path = request.uri().path();
+    if path != "/ping" && !ip_allowlist.is_empty() {
+        let peer_addr = request
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|info| info.0);
+        let allowed =
+            crate::routes::extract_client_ip(request.headers(), peer_addr).is_some_and(|ip| {
+                ip_allowlist
+                    .iter()
+                    .any(|entry| crate::routes::ip_matches_entry(&ip, entry))
+            });
+        if !allowed {
+            return (StatusCode::FORBIDDEN, "Client IP is not permitted\n").into_response();
+        }
+    }
+    if !auth_enabled && ui_password.is_none() {
+        return next.run(request).await;
+    }
     if path == "/"
         || path == "/ping"
         || path == "/api/ui/auth-status"
@@ -700,61 +717,36 @@ pub async fn auth_guard(
         return next.run(request).await;
     }
 
-    let query_token = request.uri().query().and_then(|q| {
-        q.split('&').find_map(|pair| {
-            let mut parts = pair.split('=');
-            if parts.next()? == "token" {
-                parts.next()
-            } else {
-                None
-            }
-        })
-    });
-
     let header_val = request
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
 
-    let token_candidate = if let Some(h) = header_val {
+    let token_candidate = header_val.map(|h| {
         if let Some(bearer) = h
             .strip_prefix("Bearer ")
             .or_else(|| h.strip_prefix("bearer "))
         {
-            Some(bearer.trim())
+            bearer.trim()
         } else {
-            Some(h.trim())
+            h.trim()
         }
-    } else {
-        query_token
-    };
+    });
 
-    // Check UI custom password or fleet provisioning token first (constant-time)
+    // Check the console password first (constant-time).
     if let Some(token) = token_candidate {
         if let Some(ref pw) = ui_password {
             if constant_time_eq(token, pw) {
                 return next.run(request).await;
             }
         }
-        if let Some(ref ft) = fleet_token {
-            if constant_time_eq(token, ft) {
-                return next.run(request).await;
-            }
-        }
     }
 
-    // If upstream JWT authentication is enabled, enforce strict upstream wire-compatibility:
+    // JWTs may be passed as raw Authorization values or Bearer tokens.
     if auth_enabled {
-        let Some(header_val) = header_val else {
+        let Some(token) = token_candidate else {
             return (StatusCode::UNAUTHORIZED, "Missing authorization header\n").into_response();
         };
-        if header_val.starts_with("Bearer ") || header_val.starts_with("bearer ") {
-            return (
-                StatusCode::UNAUTHORIZED,
-                "Bearer token is not supported, please use raw JWT token\n",
-            )
-                .into_response();
-        }
         let Some(key_der) = load_auth_public_key() else {
             return (
                 StatusCode::UNAUTHORIZED,
@@ -762,7 +754,13 @@ pub async fn auth_guard(
             )
                 .into_response();
         };
-        return match verify_jwt_raw(header_val.trim(), &key_der) {
+        return match verify_jwt_with_policy(
+            token,
+            &key_der,
+            jwt_issuer.as_deref(),
+            jwt_audience.as_deref(),
+            jwt_max_ttl_seconds,
+        ) {
             Ok(()) => next.run(request).await,
             Err(msg) => (StatusCode::UNAUTHORIZED, msg).into_response(),
         };
@@ -781,7 +779,7 @@ pub async fn auth_guard(
 
 /// Verify a raw RS256 JWT against a PKCS#1 DER public key: exactly three
 /// dot-separated segments, a JSON header declaring `"alg": "RS256"`, a JSON
-/// payload whose optional `exp` (seconds) must lie in the future, and a
+/// payload whose required `exp` (seconds) must lie in the future, and a
 /// PKCS#1 v1.5 SHA-256 signature over `header_b64.payload_b64`.
 pub fn verify_jwt_raw(token: &str, public_key_der: &[u8]) -> Result<(), &'static str> {
     use base64::Engine;
@@ -805,9 +803,17 @@ pub fn verify_jwt_raw(token: &str, public_key_der: &[u8]) -> Result<(), &'static
         .map_err(|_| "Invalid JWT format\n")?;
     let payload: serde_json::Value =
         serde_json::from_slice(&payload_bytes).map_err(|_| "Invalid JWT format\n")?;
-    if let Some(exp) = payload.get("exp").and_then(|v| v.as_i64()) {
-        if chrono::Utc::now().timestamp() > exp {
-            return Err("Token has expired\n");
+    let exp = payload
+        .get("exp")
+        .and_then(|v| v.as_i64())
+        .ok_or("Invalid JWT claims\n")?;
+    let now = chrono::Utc::now().timestamp();
+    if now >= exp {
+        return Err("Token has expired\n");
+    }
+    if let Some(nbf) = payload.get("nbf") {
+        if nbf.as_i64().ok_or("Invalid JWT claims\n")? > now {
+            return Err("Token is not yet valid\n");
         }
     }
     let signature = engine.decode(sig_b64).map_err(|_| "Invalid JWT format\n")?;
@@ -818,6 +824,63 @@ pub fn verify_jwt_raw(token: &str, public_key_der: &[u8]) -> Result<(), &'static
     );
     key.verify(message.as_bytes(), &signature)
         .map_err(|_| "Invalid token signature\n")
+}
+
+/// Verify the issuer, audience and short lifetime expected of management JWTs.
+pub fn verify_jwt_with_policy(
+    token: &str,
+    public_key_der: &[u8],
+    issuer: Option<&str>,
+    audience: Option<&str>,
+    max_ttl_seconds: u64,
+) -> Result<(), &'static str> {
+    use base64::Engine;
+    verify_jwt_raw(token, public_key_der)?;
+    let expected_issuer = issuer
+        .filter(|s| !s.is_empty())
+        .ok_or("JWT policy is not configured\n")?;
+    let expected_audience = audience
+        .filter(|s| !s.is_empty())
+        .ok_or("JWT policy is not configured\n")?;
+    let payload_b64 = token.split('.').nth(1).ok_or("Invalid JWT format\n")?;
+    let payload_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload_b64)
+        .map_err(|_| "Invalid JWT format\n")?;
+    let claims: serde_json::Value =
+        serde_json::from_slice(&payload_bytes).map_err(|_| "Invalid JWT format\n")?;
+    let now = chrono::Utc::now().timestamp();
+    let iat = claims
+        .get("iat")
+        .and_then(|v| v.as_i64())
+        .ok_or("Invalid JWT claims\n")?;
+    let exp = claims
+        .get("exp")
+        .and_then(|v| v.as_i64())
+        .ok_or("Invalid JWT claims\n")?;
+    let max_ttl = i64::try_from(max_ttl_seconds).map_err(|_| "Invalid JWT policy\n")?;
+    if !(60..=86_400).contains(&max_ttl)
+        || iat > now
+        || exp <= iat
+        || exp.checked_sub(iat).is_none_or(|ttl| ttl > max_ttl)
+    {
+        return Err("Invalid JWT claims\n");
+    }
+    if claims.get("iss").and_then(|v| v.as_str()) != Some(expected_issuer) {
+        return Err("Invalid JWT claims\n");
+    }
+    let aud = claims.get("aud");
+    let audience_matches = aud.is_some_and(|value| {
+        value.as_str() == Some(expected_audience)
+            || value.as_array().is_some_and(|values| {
+                values
+                    .iter()
+                    .any(|item| item.as_str() == Some(expected_audience))
+            })
+    });
+    if !audience_matches {
+        return Err("Invalid JWT claims\n");
+    }
+    Ok(())
 }
 
 /// Split one PEM block into its label and DER bytes.
@@ -976,12 +1039,15 @@ pub fn is_private_or_internal_ip(ip: std::net::IpAddr) -> bool {
                 || (octets[0] == 203 && octets[1] == 0 && octets[2] == 113)
                 // 255.255.255.255 (broadcast)
                 || ipv4.is_broadcast()
+                // 224.0.0.0/4 multicast and 240.0.0.0/4 reserved
+                || octets[0] >= 224
         }
         std::net::IpAddr::V6(ipv6) => {
             // ::1 (loopback)
             ipv6.is_loopback()
                 // :: (unspecified)
                 || ipv6.is_unspecified()
+                || ipv6.is_multicast()
                 // fe80::/10 (link-local unicast)
                 || (ipv6.segments()[0] & 0xffc0) == 0xfe80
                 // fc00::/7 (unique local address RFC 4193, includes fd00::/8)

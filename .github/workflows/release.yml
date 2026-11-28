@@ -54,6 +54,11 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Check RustSec advisories
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
+
       - name: Build kuiperd daemon
         run: cargo build -p kuiperd
 
@@ -61,6 +66,8 @@ jobs:
         run: cargo test --workspace
 
       - name: Validate Docker Configuration
+        env:
+          REKUIPER_UI_PASSWORD: ci-only-management-password
         run: docker compose -f deploy/docker/docker-compose.yml config
 
       - name: Package and verify all publishable crates

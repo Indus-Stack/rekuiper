@@ -24,7 +24,7 @@ use routes::{
     test_sse_router, AppState,
 };
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 use tower_http::cors::CorsLayer;
@@ -68,6 +68,44 @@ pub async fn start_server_with_options(
     if options.ui_password.is_some() {
         config.basic.ui_password = options.ui_password.clone();
     }
+    if config.basic.rest_tls.is_some() {
+        anyhow::bail!(
+            "basic.restTls is not supported: terminate HTTPS at a trusted reverse proxy and remove restTls"
+        );
+    }
+    if config
+        .basic
+        .ui_password
+        .as_deref()
+        .is_some_and(|password| password.len() < 16)
+    {
+        anyhow::bail!("the management password must be at least 16 characters");
+    }
+    if config.basic.authentication
+        && (config.basic.jwt_issuer.as_deref().is_none_or(str::is_empty)
+            || config
+                .basic
+                .jwt_audience
+                .as_deref()
+                .is_none_or(str::is_empty)
+            || !(60..=86_400).contains(&config.basic.jwt_max_ttl_seconds))
+    {
+        anyhow::bail!("JWT authentication requires jwtIssuer, jwtAudience, and a 60..86400 second jwtMaxTtlSeconds");
+    }
+    let rest_ip: IpAddr = config.basic.rest_ip.parse()?;
+    let sse_ip: IpAddr = config.basic.http_server_ip.parse()?;
+    let has_admin_auth = config.basic.authentication
+        || config
+            .basic
+            .ui_password
+            .as_deref()
+            .is_some_and(|password| password.len() >= 16);
+    if (!rest_ip.is_loopback() || !sse_ip.is_loopback()) && !has_admin_auth {
+        anyhow::bail!(
+            "non-loopback REST/SSE listeners require JWT authentication or a UI password of at least 16 characters"
+        );
+    }
+    let cors = configured_cors(&config.basic.cors_allowed_origins)?;
     let init_start = Instant::now();
     let is_declarative = options.declarative_path.is_some();
 
@@ -173,7 +211,13 @@ pub async fn start_server_with_options(
             match tokio::net::TcpListener::bind(addr).await {
                 Ok(listener) => {
                     tracing::info!("Serving ruletest SSE on port http://{}/test", addr);
-                    if let Err(e) = axum::serve(listener, test_sse_router(sse_state)).await {
+                    if let Err(e) = axum::serve(
+                        listener,
+                        test_sse_router(sse_state)
+                            .into_make_service_with_connect_info::<SocketAddr>(),
+                    )
+                    .await
+                    {
                         tracing::warn!("Ruletest SSE server error: {}", e);
                     }
                 }
@@ -185,7 +229,7 @@ pub async fn start_server_with_options(
     }
 
     let app = create_router(state.clone())
-        .layer(CorsLayer::permissive())
+        .layer(cors)
         .layer(TraceLayer::new_for_http());
 
     // Connect outbound edge agent loop if control_plane_url is provided
@@ -304,4 +348,38 @@ pub async fn start_server_with_options(
     .await?;
 
     Ok(())
+}
+
+fn configured_cors(origins: &[String]) -> Result<CorsLayer> {
+    use axum::http::{header, HeaderValue, Method};
+    if origins.is_empty() {
+        return Ok(CorsLayer::new());
+    }
+    let mut allowed = Vec::with_capacity(origins.len());
+    for origin in origins {
+        let candidate = origin.trim_end_matches('/');
+        let url = reqwest::Url::parse(candidate)?;
+        if !matches!(url.scheme(), "http" | "https")
+            || url.host_str().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.path() != "/"
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            anyhow::bail!("basic.corsAllowedOrigins must contain exact HTTP(S) origins");
+        }
+        allowed.push(HeaderValue::from_str(candidate)?);
+    }
+    Ok(CorsLayer::new()
+        .allow_origin(allowed)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
 }
