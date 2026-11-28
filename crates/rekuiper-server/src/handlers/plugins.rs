@@ -1177,28 +1177,18 @@ pub async fn upload_config_file(State(state): State<AppState>, body: Bytes) -> R
         let bytes_to_write = if let Some(content) = req.content {
             content.into_bytes()
         } else if let Some(file_url) = req.file {
-            match state.http_client.get(&file_url).send().await {
-                Ok(res) => match res.bytes().await {
-                    Ok(b) => b.to_vec(),
-                    Err(e) => {
-                        return (
-                            StatusCode::BAD_REQUEST,
-                            format!("Failed to read file from URL: {}", e),
-                        )
-                            .into_response();
-                    }
-                },
-                Err(e) => {
-                    return (
-                        StatusCode::BAD_REQUEST,
-                        format!("Failed to fetch file URL: {}", e),
-                    )
-                        .into_response();
-                }
+            let allow_private = state.config.read().basic.enable_private_net;
+            match download_config_upload(&file_url, allow_private).await {
+                Ok(bytes) => bytes,
+                Err((status, message)) => return (status, message).into_response(),
             }
         } else {
             return (StatusCode::BAD_REQUEST, "Missing content or file URL").into_response();
         };
+
+        if bytes_to_write.len() > 4 * 1024 * 1024 {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Upload exceeds 4 MiB limit").into_response();
+        }
 
         let file_path = upload_dir.join(&name);
         if let Err(e) = std::fs::write(&file_path, bytes_to_write) {
@@ -1216,6 +1206,93 @@ pub async fn upload_config_file(State(state): State<AppState>, body: Bytes) -> R
     }
 
     (StatusCode::BAD_REQUEST, "invalid upload request body").into_response()
+}
+
+async fn download_config_upload(
+    file_url: &str,
+    allow_private: bool,
+) -> Result<Vec<u8>, (StatusCode, &'static str)> {
+    const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024;
+    let url = reqwest::Url::parse(file_url)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid HTTP upload URL"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err((StatusCode::BAD_REQUEST, "Upload URL must use HTTP or HTTPS"));
+    }
+    let host = url
+        .host_str()
+        .ok_or((StatusCode::BAD_REQUEST, "Upload URL has no host"))?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let port = url.port_or_known_default().unwrap_or(80);
+    let mut builder = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(15));
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        if !allow_private && crate::state::is_private_or_internal_ip(ip) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "Upload URL resolves to a private address",
+            ));
+        }
+    } else {
+        let addrs: Vec<_> = tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|_| (StatusCode::BAD_GATEWAY, "Upload URL DNS lookup failed"))?
+            .collect();
+        if addrs.is_empty() {
+            return Err((
+                StatusCode::BAD_GATEWAY,
+                "Upload URL DNS returned no addresses",
+            ));
+        }
+        if !allow_private
+            && addrs
+                .iter()
+                .any(|address| crate::state::is_private_or_internal_ip(address.ip()))
+        {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "Upload URL resolves to a private address",
+            ));
+        }
+        builder = builder.resolve_to_addrs(host, &addrs);
+    }
+    let client = builder.build().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "Invalid upload HTTP client configuration",
+        )
+    })?;
+    let mut response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "Upload URL request failed"))?;
+    if !response.status().is_success() {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            "Upload URL returned an unsuccessful status",
+        ));
+    }
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_UPLOAD_BYTES as u64)
+    {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "Upload exceeds 4 MiB limit"));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "Upload URL response failed"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_UPLOAD_BYTES {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE, "Upload exceeds 4 MiB limit"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 pub async fn delete_config_upload(Path(name): Path<String>) -> Response {

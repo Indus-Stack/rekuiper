@@ -1272,30 +1272,52 @@ async fn execute_rest_request(
     map: &impl rekuiper_sql::RowLookup,
     enable_private_net: bool,
 ) -> Result<(), SendError> {
-    if !enable_private_net {
-        if let Ok(url_obj) = reqwest::Url::parse(final_url) {
-            let port = url_obj.port_or_known_default().unwrap_or(80);
-            if let Some(host_str) = url_obj.host_str() {
-                let cleaned = host_str.trim_start_matches('[').trim_end_matches(']');
-                if let Ok(ip) = cleaned.parse::<std::net::IpAddr>() {
-                    if is_private_or_internal_ip(ip) {
-                        return Err(make_internal_net_error(method, final_url, ip, port));
-                    }
-                } else if let Ok(addrs) = tokio::net::lookup_host((cleaned, port)).await {
-                    for addr in addrs {
-                        if is_private_or_internal_ip(addr.ip()) {
-                            return Err(make_internal_net_error(
-                                method,
-                                final_url,
-                                addr.ip(),
-                                port,
-                            ));
-                        }
-                    }
+    let restricted_client = if enable_private_net {
+        None
+    } else {
+        let url = reqwest::Url::parse(final_url)
+            .map_err(|e| SendError::Permanent(format!("invalid REST sink URL: {}", e)))?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(SendError::Permanent(
+                "REST sink URL must use HTTP or HTTPS".to_string(),
+            ));
+        }
+        let host = url
+            .host_str()
+            .ok_or_else(|| SendError::Permanent("REST sink URL has no host".to_string()))?;
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let port = url.port_or_known_default().unwrap_or(80);
+        let mut builder = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(std::time::Duration::from_secs(15));
+        if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+            if is_private_or_internal_ip(ip) {
+                return Err(make_internal_net_error(method, final_url, ip, port));
+            }
+        } else {
+            let addrs: Vec<_> = tokio::net::lookup_host((host, port))
+                .await
+                .map_err(|e| SendError::Retry(format!("REST sink DNS lookup failed: {}", e)))?
+                .collect();
+            if addrs.is_empty() {
+                return Err(SendError::Retry(
+                    "REST sink DNS returned no addresses".to_string(),
+                ));
+            }
+            for addr in &addrs {
+                if is_private_or_internal_ip(addr.ip()) {
+                    return Err(make_internal_net_error(method, final_url, addr.ip(), port));
                 }
             }
+            builder = builder.resolve_to_addrs(host, &addrs);
         }
-    }
+        Some(builder.build().map_err(|e| {
+            SendError::Permanent(format!("REST sink client configuration failed: {}", e))
+        })?)
+    };
+    let selected_client = restricted_client.as_ref().unwrap_or(http_client);
     let req_method = match method {
         "GET" => reqwest::Method::GET,
         "PUT" => reqwest::Method::PUT,
@@ -1304,7 +1326,7 @@ async fn execute_rest_request(
         "PATCH" => reqwest::Method::PATCH,
         _ => reqwest::Method::POST,
     };
-    let mut req_builder = http_client.request(req_method, final_url);
+    let mut req_builder = selected_client.request(req_method, final_url);
     for (hk, hv) in headers {
         let final_hv = if hv.contains("{{") {
             apply_data_template(hv, &record_template_map(map))

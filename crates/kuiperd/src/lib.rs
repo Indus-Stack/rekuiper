@@ -154,6 +154,8 @@ const DEFAULT_KUIPER_YAML: &str = r#"basic:
   # For production deployments, especially when REST API is exposed
   # beyond localhost, authentication should be enabled.
   authentication: false
+  # Native REST TLS is unsupported. Terminate HTTPS at a trusted reverse proxy.
+  # Setting restTls makes the daemon fail startup.
   #  restTls:
   #    certfile: /var/https-server.crt
   #    keyfile: /var/https-server.key

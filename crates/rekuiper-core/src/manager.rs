@@ -13,6 +13,21 @@ use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::task::JoinHandle;
 
+/// Rule IDs are persisted, routed, and displayed in the management console.
+/// Keep new IDs to a small, predictable ASCII alphabet at every write path.
+pub fn validate_rule_id(id: &str) -> Result<()> {
+    if id.is_empty()
+        || id.len() > 128
+        || id.contains("..")
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    {
+        bail!("rule id must be 1-128 ASCII letters, digits, '_', '-', or '.' without '..'");
+    }
+    Ok(())
+}
+
 #[derive(Clone, Default)]
 pub struct StreamManager {
     streams: Arc<RwLock<HashMap<String, StreamDefinition>>>,
@@ -736,6 +751,7 @@ impl RuleManager {
     }
 
     pub async fn create_rule(&self, def: RuleDefinition) -> Result<()> {
+        validate_rule_id(&def.id)?;
         let rule_lock = self.rule_lock(&def.id);
         let _guard = rule_lock.lock().await;
         {
@@ -801,6 +817,7 @@ impl RuleManager {
     where
         F: FnOnce() + Send + 'static,
     {
+        validate_rule_id(&def.id)?;
         let rule_lock = self.rule_lock(&def.id);
         let guard = rule_lock.lock_owned().await;
         let rule_arc = {
@@ -1389,5 +1406,25 @@ async fn stop_rule_handles(handle: Option<JoinHandle<()>>, sink_handle: Option<J
             sh.abort();
             let _ = sh.await;
         }
+    }
+}
+
+#[cfg(test)]
+mod security_identifier_tests {
+    use super::validate_rule_id;
+
+    #[test]
+    fn rejects_script_and_path_fragments_in_rule_ids() {
+        for id in [
+            "x'),alert(1),('",
+            "../rules",
+            "a/b",
+            "<script>",
+            "bad space",
+            "",
+        ] {
+            assert!(validate_rule_id(id).is_err(), "{id}");
+        }
+        assert!(validate_rule_id("plant-1.rule_2").is_ok());
     }
 }

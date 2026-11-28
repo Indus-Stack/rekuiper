@@ -19,7 +19,8 @@ Start `rekuiper` with the REST API and Prometheus metrics enabled:
 
 ```bash
 docker run -d --name rekuiper \
-  -p 9081:9081 -p 59720:59720 -p 20499:20499 \
+  -p 127.0.0.1:9081:9081 -p 127.0.0.1:59720:59720 -p 127.0.0.1:20499:20499 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -e KUIPER__BASIC__CONSOLELOG=true \
   -e KUIPER__BASIC__PROMETHEUS=true \
   indusstack/rekuiper:1.0.0-rc5
@@ -49,10 +50,7 @@ cd rekuiper
 docker compose -f deploy/docker/docker-compose.yml up -d
 ```
 
-This stack starts:
-- **rekuiper** (ports `9081`, `59720`, `20499`)
-- **Eclipse Mosquitto MQTT Broker** (port `1883`)
-- **Redis Cache** (port `6379`)
+Set `REKUIPER_UI_PASSWORD` to a unique password of at least 16 characters before starting Compose. The stack starts rekuiper with management and metrics ports bound to host loopback. Connect to an authenticated external MQTT broker when you need MQTT input. Redis is not part of the default stack.
 
 ---
 
@@ -101,9 +99,9 @@ Integrate with EdgeX Foundry microservices:
 
 | Port | Protocol | Purpose | Default Bind |
 | :--- | :--- | :--- | :--- |
-| **`9081`** | HTTP / TCP | **REST API, OpenAPI UI & Management** (Standard eKuiper port). | `0.0.0.0:9081` |
-| **`59720`** | HTTP / TCP | **EdgeX Application Service REST Port** (Concurrent parity with 9081). | `0.0.0.0:59720` |
-| **`20499`** | HTTP / TCP | **Prometheus Metrics** (`/metrics` when enabled). | `0.0.0.0:20499` |
+| **`9081`** | HTTP / TCP | **REST API, OpenAPI UI & Management** (Standard eKuiper port). | `127.0.0.1:9081` on the host in the examples |
+| **`59720`** | HTTP / TCP | **EdgeX Application Service REST Port** (Concurrent parity with 9081). | `127.0.0.1:59720` on the host with `docker run` |
+| **`20499`** | HTTP / TCP | **Prometheus Metrics** (`/metrics` when enabled). | `127.0.0.1:20499` on the host in the examples |
 | **`20498`** | TCP | **eKuiper RPC Protocol Parity** (Legacy Go RPC communication). | `127.0.0.1:20498` |
 
 ---
@@ -141,7 +139,8 @@ Override configuration keys in `etc/kuiper.yaml` with double underscores: `KUIPE
 
 ```bash
 docker run -d --name rekuiper \
-  -p 9081:9081 -p 59720:59720 -p 20499:20499 \
+  -p 127.0.0.1:9081:9081 -p 127.0.0.1:59720:59720 -p 127.0.0.1:20499:20499 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -v rekuiper-data:/kuiper/data \
   -v rekuiper-etc:/kuiper/etc \
   indusstack/rekuiper:1.0.0-rc5

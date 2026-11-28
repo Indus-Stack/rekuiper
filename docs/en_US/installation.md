@@ -10,7 +10,7 @@ rekuiper uses these standard network ports:
 
 | Port | Protocol | Service / Purpose | Default Accessibility |
 | :--- | :--- | :--- | :--- |
-| **`9081`** | HTTP / TCP | REST API, SSE event streaming, and eKuiper Manager UI backend | External (Host & LAN) |
+| **`9081`** | HTTP / TCP | REST API and management UI | Loopback by default; authenticated when bound externally |
 | **`20498`** | TCP | NanoIPC / Edge IPC socket for high-speed local connector streaming | Internal / IPC |
 | **`20499`** | TCP | Management RPC daemon for the `kuiper` CLI | Host / Internal |
 
@@ -27,9 +27,9 @@ Start the container:
 ```shell
 docker run -d \
   --name rekuiper \
-  -p 9081:9081 \
-  -p 20498:20498 \
-  -p 20499:20499 \
+  -p 127.0.0.1:9081:9081 \
+  -p 127.0.0.1:20499:20499 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   indusstack/rekuiper:1.0.0-rc5
 ```
 
@@ -41,9 +41,9 @@ For production environments, mount host directories for stream schemas, rule def
 docker run -d \
   --name rekuiper \
   --restart unless-stopped \
-  -p 9081:9081 \
-  -p 20498:20498 \
-  -p 20499:20499 \
+  -p 127.0.0.1:9081:9081 \
+  -p 127.0.0.1:20499:20499 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -v /var/lib/rekuiper/data:/kuiper/data \
   -v /var/lib/rekuiper/etc:/kuiper/etc \
   -v /var/log/rekuiper:/kuiper/log \
@@ -63,64 +63,18 @@ curl http://localhost:9081/ping
 
 ## 3. Production Deployment with Docker Compose
 
-Deploy rekuiper and an MQTT broker (Eclipse Mosquitto) with Docker Compose.
-
-Create a `docker-compose.yml` file:
-
-```yaml
-version: '3.8'
-
-services:
-  rekuiper:
-    image: indusstack/rekuiper:1.0.0-rc5
-    container_name: rekuiper
-    restart: unless-stopped
-    ports:
-      - "9081:9081"
-      - "20498:20498"
-      - "20499:20499"
-    environment:
-      KUIPER__BASIC__REST_PORT: "9081"
-      KUIPER__BASIC__PROMETHEUS: "true"
-      MQTT_SOURCE__DEFAULT__SERVER: "tcp://mosquitto:1883"
-      RUST_LOG: "info"
-    volumes:
-      - rekuiper-data:/kuiper/data
-      - rekuiper-etc:/kuiper/etc
-    depends_on:
-      - mosquitto
-    networks:
-      - edge-net
-
-  mosquitto:
-    image: eclipse-mosquitto:2
-    container_name: mosquitto
-    restart: unless-stopped
-    ports:
-      - "1883:1883"
-    networks:
-      - edge-net
-
-volumes:
-  rekuiper-data:
-  rekuiper-etc:
-
-networks:
-  edge-net:
-    driver: bridge
-```
-
-Start the containers:
+Set a unique password of at least 16 characters, then use the maintained Compose file. Supply an authenticated MQTT broker separately when needed:
 
 ```shell
-docker compose up -d
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
+docker compose -f deploy/docker/docker-compose.yml up -d
 ```
 
 Service endpoints:
 - **rekuiper REST API**: `http://localhost:9081`
 - **Embedded Web Console**: `http://localhost:9081/ui`
 - **Prometheus Metrics**: `http://localhost:20499/metrics` (or `http://localhost:9081/metrics`)
-- **MQTT Broker**: `localhost:1883`
+The default Compose stack does not publish an MQTT broker or Redis.
 
 ---
 
@@ -227,8 +181,9 @@ Deploy `rekuiper` on Kubernetes or edge distributions (K3s, MicroK8s) using the 
 git clone https://github.com/Indus-Stack/rekuiper.git
 cd rekuiper
 
-# Install the Helm chart
-helm install rekuiper deploy/chart/rekuiper
+# Create a Secret with a unique management password, then install the chart
+kubectl create secret generic rekuiper-management --from-literal=ui-password='replace-with-a-unique-16-character-password'
+helm install rekuiper deploy/chart/rekuiper --set management.existingSecret=rekuiper-management
 ```
 
 ### Custom Configurations
@@ -237,6 +192,7 @@ Configure custom settings such as persistent volume claims:
 
 ```shell
 helm install rekuiper deploy/chart/rekuiper \
+  --set management.existingSecret=rekuiper-management \
   --set persistence.enabled=true \
   --set persistence.size=1Gi
 ```

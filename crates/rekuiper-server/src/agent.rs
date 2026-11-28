@@ -6,6 +6,7 @@ use serde_json::Value;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt;
 
@@ -226,7 +227,15 @@ pub enum AgentControlCommand {
 }
 
 /// Helper to write length-prefixed bytes
+pub const MAX_FLEET_FRAME_BYTES: usize = 1024 * 1024;
+
 pub async fn send_frame<W: AsyncWrite + Unpin>(writer: &mut W, data: &[u8]) -> std::io::Result<()> {
+    if data.len() > MAX_FLEET_FRAME_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "fleet frame exceeds 1 MiB limit",
+        ));
+    }
     let len = data.len() as u32;
     writer.write_all(&len.to_be_bytes()).await?;
     writer.write_all(data).await?;
@@ -239,7 +248,15 @@ pub async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> std::io::Result
     let mut len_bytes = [0u8; 4];
     reader.read_exact(&mut len_bytes).await?;
     let len = u32::from_be_bytes(len_bytes) as usize;
-    let mut buf = vec![0u8; len];
+    if len > MAX_FLEET_FRAME_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "fleet frame exceeds 1 MiB limit",
+        ));
+    }
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(len).map_err(std::io::Error::other)?;
+    buf.resize(len, 0);
     reader.read_exact(&mut buf).await?;
     Ok(buf)
 }
@@ -522,21 +539,40 @@ pub async fn connect_outbound_ws_agent<M>(
 where
     M: Into<AgentMetadata>,
 {
-    let token = state.config.read().basic.fleet_token.clone();
-    let target_url = if let Some(ref t) = token {
-        if !ws_url.contains("token=") {
-            if ws_url.contains('?') {
-                format!("{}&token={}", ws_url, t)
-            } else {
-                format!("{}?token={}", ws_url, t)
-            }
-        } else {
-            ws_url.to_string()
-        }
-    } else {
-        ws_url.to_string()
-    };
-    let (ws_stream, _) = tokio_tungstenite::connect_async(&target_url).await?;
+    let meta: AgentMetadata = meta.into();
+    let token = state
+        .config
+        .read()
+        .basic
+        .fleet_token
+        .clone()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("a per-device fleet token is required"))?;
+    let parsed = reqwest::Url::parse(ws_url)?;
+    let host_is_loopback = parsed.host_str().is_some_and(|host| {
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    if parsed.scheme() != "wss" && !host_is_loopback {
+        anyhow::bail!("fleet credentials require wss:// outside loopback");
+    }
+    if parsed.query_pairs().any(|(key, _)| key == "token") {
+        anyhow::bail!("fleet tokens must be sent in an Authorization header, not a URL");
+    }
+    let mut request = ws_url.into_client_request()?;
+    request.headers_mut().insert(
+        http::header::AUTHORIZATION,
+        http::HeaderValue::from_str(&format!("Bearer {}", token))?,
+    );
+    request.headers_mut().insert(
+        "x-rekuiper-device-id",
+        http::HeaderValue::from_str(&meta.device_id)?,
+    );
+    let (ws_stream, _) = tokio_tungstenite::connect_async(request).await?;
     let adapter = WsStreamAdapter::new(ws_stream);
     run_yamux_agent(
         adapter,
@@ -606,4 +642,17 @@ where
             backoff = (backoff * 2).min(max_backoff);
         }
     })
+}
+
+#[cfg(test)]
+mod frame_security_tests {
+    use super::{read_frame, MAX_FLEET_FRAME_BYTES};
+
+    #[tokio::test]
+    async fn oversized_length_is_rejected_without_reading_body() {
+        let bytes = ((MAX_FLEET_FRAME_BYTES + 1) as u32).to_be_bytes().to_vec();
+        let mut input = futures::io::Cursor::new(bytes);
+        let err = read_frame(&mut input).await.unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    }
 }

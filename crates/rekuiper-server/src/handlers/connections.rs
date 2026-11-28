@@ -11,7 +11,9 @@ use rekuiper_core::KvOperation;
 use serde_json::{json, Value};
 
 pub async fn get_configs(State(state): State<AppState>) -> impl IntoResponse {
-    Json(state.config.read().clone())
+    let mut config = serde_json::to_value(state.config.read().clone()).unwrap_or(Value::Null);
+    crate::secrets::mask_secrets(&mut config);
+    Json(config)
 }
 
 /// Partial runtime configuration update (eKuiper `PATCH /configs`): deep
@@ -24,6 +26,35 @@ pub async fn patch_configs(State(state): State<AppState>, Json(patch): Json<Valu
         )
             .into_response();
     };
+    if overlay
+        .get("basic")
+        .and_then(Value::as_object)
+        .is_some_and(|basic| {
+            basic.keys().any(|key| {
+                matches!(
+                    key.as_str(),
+                    "restIp"
+                        | "httpServerIp"
+                        | "authentication"
+                        | "uiPassword"
+                        | "jwtIssuer"
+                        | "jwtAudience"
+                        | "jwtMaxTtlSeconds"
+                        | "fleetToken"
+                        | "fleetDeviceTokens"
+                        | "uiIpAllowlist"
+                        | "corsAllowedOrigins"
+                        | "restTls"
+                )
+            })
+        })
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": 3000, "message": "Security and listener settings require a restart"})),
+        )
+            .into_response();
+    }
     let tz_val = overlay
         .get("timezone")
         .or_else(|| overlay.get("basic").and_then(|b| b.get("timezone")));

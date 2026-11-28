@@ -1599,8 +1599,10 @@ mod tests {
     fn jwt_verify_accepts_valid_token() {
         let key = test_key_der();
         assert_eq!(verify_jwt_raw(TEST_JWT_VALID, &key), Ok(()));
-        // Tokens without `exp` carry no expiry to enforce.
-        assert_eq!(verify_jwt_raw(TEST_JWT_NOEXP, &key), Ok(()));
+        assert_eq!(
+            verify_jwt_raw(TEST_JWT_NOEXP, &key),
+            Err("Invalid JWT claims\n")
+        );
     }
 
     #[test]

@@ -1,3 +1,7 @@
+{{- if .Values.tls.enabled }}
+{{- fail "tls.enabled cannot enable REST HTTPS; terminate TLS at a trusted ingress or proxy" }}
+{{- end }}
+{{- $managementSecret := required "management.existingSecret is required and must contain a 16+ character ui-password key" .Values.management.existingSecret }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -102,6 +106,11 @@ spec:
           securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
           {{- end }}
           env:
+          - name: REKUIPER_UI_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: {{ $managementSecret | quote }}
+                key: {{ .Values.management.passwordKey | quote }}
           {{- if .Values.ekuiperEnv.enabled }}
           - name: {{ .Values.ekuiperEnv.key.mqttDefaultServer }}
             value: {{ .Values.ekuiperEnv.value.mqttDefaultServer }}

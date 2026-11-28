@@ -183,15 +183,16 @@ async fn a01_t01_reproduces_rest_connection_consumption_and_status_classificatio
                     "rest": {
                         "url": url,
                         "method": "POST",
-                        "bodyType": "json",
-                        "enableCache": true
+                        "bodyType": "json"
                     }
                 }]
             }))
             .send()
             .await
             .unwrap();
-        assert!(res.status().is_success());
+        let status = res.status();
+        let body = res.text().await.unwrap();
+        assert!(status.is_success(), "rule create returned {status}: {body}");
 
         let rec = StreamRecord::from_hashmap(HashMap::from([("v".to_owned(), json!(idx))]));
         let _ = bus.publish("a01_topic", rec);

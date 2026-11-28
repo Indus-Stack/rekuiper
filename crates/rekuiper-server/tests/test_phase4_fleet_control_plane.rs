@@ -44,6 +44,21 @@ async fn test_phase4_fleet_control_plane_full_lifecycle() {
     let http_base = format!("http://127.0.0.1:{}", port);
 
     let cp_state = build_test_state("control_plane");
+    cp_state.config.write().basic.fleet_device_tokens = [
+        (
+            "edge-detroit-01".to_string(),
+            "device-token-detroit-01".to_string(),
+        ),
+        (
+            "edge-detroit-02".to_string(),
+            "device-token-detroit-02".to_string(),
+        ),
+        (
+            "edge-austin-01".to_string(),
+            "device-token-austin-01".to_string(),
+        ),
+    ]
+    .into();
     let cp_router = create_router(cp_state.clone());
 
     let _server_handle = tokio::spawn(async move {
@@ -61,6 +76,7 @@ async fn test_phase4_fleet_control_plane_full_lifecycle() {
     let (cancel_tx3, cancel_rx3) = tokio::sync::watch::channel(false);
 
     let edge1_state = build_test_state("edge_detroit_01");
+    edge1_state.config.write().basic.fleet_token = Some("device-token-detroit-01".to_string());
     let edge1_router = create_router(edge1_state.clone());
     let edge1_meta = AgentMetadata {
         device_id: "edge-detroit-01".to_string(),
@@ -72,6 +88,7 @@ async fn test_phase4_fleet_control_plane_full_lifecycle() {
     };
 
     let edge2_state = build_test_state("edge_detroit_02");
+    edge2_state.config.write().basic.fleet_token = Some("device-token-detroit-02".to_string());
     let edge2_router = create_router(edge2_state.clone());
     let edge2_meta = AgentMetadata {
         device_id: "edge-detroit-02".to_string(),
@@ -83,6 +100,7 @@ async fn test_phase4_fleet_control_plane_full_lifecycle() {
     };
 
     let edge3_state = build_test_state("edge_austin_01");
+    edge3_state.config.write().basic.fleet_token = Some("device-token-austin-01".to_string());
     let edge3_router = create_router(edge3_state.clone());
     let edge3_meta = AgentMetadata {
         device_id: "edge-austin-01".to_string(),
@@ -382,9 +400,13 @@ async fn test_fleet_auth_enforcement() {
     let ws_url = format!("ws://127.0.0.1:{}/fleet/ws", port);
 
     let cp_state = build_test_state("control_plane_auth");
-    // Configure fleet provisioning token
-    cp_state.config.write().basic.fleet_token =
-        Some("secure-provisioning-token-xyz-99".to_string());
+    // A device credential cannot grant management API access.
+    cp_state.config.write().basic.ui_password =
+        Some("management-password-32-characters".to_string());
+    cp_state.config.write().basic.fleet_device_tokens.insert(
+        "edge-auth-01".to_string(),
+        "secure-device-token-xyz-99".to_string(),
+    );
 
     let cp_router = create_router(cp_state.clone());
     tokio::spawn(async move {
@@ -411,14 +433,22 @@ async fn test_fleet_auth_enforcement() {
         .unwrap();
     assert_eq!(bad_auth_resp.status(), 401);
 
-    // 3. Request with correct bearer token succeeds with 200 OK
+    // 3. Device token cannot authenticate to management API.
     let auth_resp = client
         .get(format!("{}/api/v1/fleet/devices", http_base))
-        .header("Authorization", "Bearer secure-provisioning-token-xyz-99")
+        .header("Authorization", "Bearer secure-device-token-xyz-99")
         .send()
         .await
         .unwrap();
-    assert_eq!(auth_resp.status(), 200);
+    assert_eq!(auth_resp.status(), 401);
+
+    let admin_resp = client
+        .get(format!("{}/api/v1/fleet/devices", http_base))
+        .header("Authorization", "Bearer management-password-32-characters")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(admin_resp.status(), 200);
 
     // 4. WebSocket connection to /fleet/ws without token fails with 401
     let ws_res_unauth = tokio_tungstenite::connect_async(&ws_url).await;
@@ -427,9 +457,23 @@ async fn test_fleet_auth_enforcement() {
         "Unauthenticated WebSocket must fail handshake"
     );
 
-    // 5. WebSocket connection to /fleet/ws with ?token=<correct_token> succeeds
-    let ws_authed_url = format!("{}?token=secure-provisioning-token-xyz-99", ws_url);
-    let ws_res_auth = tokio_tungstenite::connect_async(&ws_authed_url).await;
+    // 5. URL query credentials are rejected.
+    let ws_query_url = format!("{}?token=secure-device-token-xyz-99", ws_url);
+    assert!(tokio_tungstenite::connect_async(&ws_query_url)
+        .await
+        .is_err());
+
+    // 6. The matching device ID and header token authenticate the handshake.
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = ws_url.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("x-rekuiper-device-id", "edge-auth-01".parse().unwrap());
+    request.headers_mut().insert(
+        "authorization",
+        "Bearer secure-device-token-xyz-99".parse().unwrap(),
+    );
+    let ws_res_auth = tokio_tungstenite::connect_async(request).await;
     assert!(
         ws_res_auth.is_ok(),
         "Authenticated WebSocket handshake must succeed"
@@ -444,6 +488,10 @@ async fn test_fleet_concurrent_commands_and_kv_reload() {
 
     let kv: std::sync::Arc<dyn rekuiper_core::kv::KvStore> = std::sync::Arc::new(MemKvStore::new());
     let mut cp_state = build_test_state("control_plane_concurrent");
+    cp_state.config.write().basic.fleet_device_tokens.insert(
+        "edge-conc-01".to_string(),
+        "device-token-concurrent-01".to_string(),
+    );
     cp_state.fleet = Arc::new(rekuiper_server::fleet::FleetManager::new_with_kv(
         kv.clone(),
     ));
@@ -455,6 +503,7 @@ async fn test_fleet_concurrent_commands_and_kv_reload() {
 
     // Spawn 1 edge agent
     let edge_state = build_test_state("edge_concurrent_1");
+    edge_state.config.write().basic.fleet_token = Some("device-token-concurrent-01".to_string());
     let edge_router = create_router(edge_state.clone());
     let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
     tokio::spawn(async move {

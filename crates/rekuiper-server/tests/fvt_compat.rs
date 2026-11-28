@@ -6808,6 +6808,8 @@ async fn test_jwt_authentication_vectors() {
     std::fs::write(&pem_path, TEST_AUTH_PEM).unwrap();
     std::env::set_var("KUIPER_AUTH_PUBLIC_KEY_FILE", &pem_path);
     state.config.write().basic.authentication = true;
+    state.config.write().basic.jwt_issuer = Some("rekuiper-test-issuer".to_string());
+    state.config.write().basic.jwt_audience = Some("rekuiper-management".to_string());
 
     async fn get_guarded(
         client: &reqwest::Client,
@@ -6828,14 +6830,11 @@ async fn test_jwt_authentication_vectors() {
     let (status, body) = get_guarded(&client, &base_url, None).await;
     assert_eq!(status, reqwest::StatusCode::UNAUTHORIZED);
     assert_eq!(body, "Missing authorization header\n");
-    // 2. Bearer prefix is prohibited.
+    // 2. Bearer is accepted as a transport form, but an unscoped JWT is denied.
     let bearer = format!("Bearer {}", TEST_AUTH_VALID);
     let (status, body) = get_guarded(&client, &base_url, Some(&bearer)).await;
     assert_eq!(status, reqwest::StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        body,
-        "Bearer token is not supported, please use raw JWT token\n"
-    );
+    assert_eq!(body, "Invalid JWT claims\n");
     // 3. Malformed token.
     let (status, body) = get_guarded(&client, &base_url, Some("not-a-token")).await;
     assert_eq!(status, reqwest::StatusCode::UNAUTHORIZED);
@@ -6848,9 +6847,10 @@ async fn test_jwt_authentication_vectors() {
     let (status, body) = get_guarded(&client, &base_url, Some(TEST_AUTH_WRONGKEY)).await;
     assert_eq!(status, reqwest::StatusCode::UNAUTHORIZED);
     assert_eq!(body, "Invalid token signature\n");
-    // 6. Valid raw token passes.
-    let (status, _) = get_guarded(&client, &base_url, Some(TEST_AUTH_VALID)).await;
-    assert_eq!(status, reqwest::StatusCode::OK);
+    // 6. A correctly signed but unscoped, long-lived raw token is denied.
+    let (status, body) = get_guarded(&client, &base_url, Some(TEST_AUTH_VALID)).await;
+    assert_eq!(status, reqwest::StatusCode::UNAUTHORIZED);
+    assert_eq!(body, "Invalid JWT claims\n");
 
     // Public endpoints stay open without credentials.
     for path in ["/ping", "/"] {

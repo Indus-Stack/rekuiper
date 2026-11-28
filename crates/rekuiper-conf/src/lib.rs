@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -29,6 +30,21 @@ pub struct BasicConfig {
     pub console_log: bool,
     #[serde(default)]
     pub authentication: bool,
+    /// Required issuer for management JWTs when authentication is enabled.
+    #[serde(default)]
+    pub jwt_issuer: Option<String>,
+    /// Required audience for management JWTs when authentication is enabled.
+    #[serde(default)]
+    pub jwt_audience: Option<String>,
+    /// Maximum permitted JWT lifetime in seconds.
+    #[serde(default = "default_jwt_max_ttl_seconds")]
+    pub jwt_max_ttl_seconds: u64,
+    /// Exact browser origins permitted to call the REST API. Empty disables CORS.
+    #[serde(default)]
+    pub cors_allowed_origins: Vec<String>,
+    /// REST TLS is reserved until native HTTPS is implemented; requesting it fails startup.
+    #[serde(default)]
+    pub rest_tls: Option<RestTlsConfig>,
     #[serde(default = "default_timezone")]
     pub timezone: String,
     #[serde(default)]
@@ -65,6 +81,9 @@ pub struct BasicConfig {
     /// Optional shared bearer or provisioning token for fleet authentication.
     #[serde(default)]
     pub fleet_token: Option<String>,
+    /// Control-plane credentials keyed by the authenticated device ID.
+    #[serde(default)]
+    pub fleet_device_tokens: HashMap<String, String>,
     /// Whether the web console UI (/ui) is enabled. Default false for security.
     #[serde(default)]
     pub enable_ui: bool,
@@ -76,11 +95,21 @@ pub struct BasicConfig {
     pub ui_password: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestTlsConfig {
+    pub certfile: String,
+    pub keyfile: String,
+}
+
 fn default_ip() -> String {
     "127.0.0.1".to_string()
 }
 fn default_port() -> u16 {
     20498
+}
+fn default_jwt_max_ttl_seconds() -> u64 {
+    3600
 }
 fn default_rest_ip() -> String {
     "127.0.0.1".to_string()
@@ -118,6 +147,11 @@ impl Default for BasicConfig {
             debug: false,
             console_log: true,
             authentication: false,
+            jwt_issuer: None,
+            jwt_audience: None,
+            jwt_max_ttl_seconds: default_jwt_max_ttl_seconds(),
+            cors_allowed_origins: Vec::new(),
+            rest_tls: None,
             timezone: default_timezone(),
             prometheus: false,
             prometheus_port: default_prometheus_port(),
@@ -131,6 +165,7 @@ impl Default for BasicConfig {
             device_region: None,
             device_type: None,
             fleet_token: None,
+            fleet_device_tokens: HashMap::new(),
             enable_ui: false,
             ui_ip_allowlist: Vec::new(),
             ui_password: None,
@@ -293,6 +328,13 @@ fn apply_basic_override(basic: &mut BasicConfig, key: &str, val: &str) {
         "AUTHENTICATION" => {
             if let Some(v) = parse_env_bool(val) {
                 basic.authentication = v;
+            }
+        }
+        "JWTISSUER" => basic.jwt_issuer = Some(val.to_string()),
+        "JWTAUDIENCE" => basic.jwt_audience = Some(val.to_string()),
+        "JWTMAXTTLSECONDS" => {
+            if let Ok(v) = val.trim().parse() {
+                basic.jwt_max_ttl_seconds = v;
             }
         }
         "TIMEZONE" => basic.timezone = val.to_string(),

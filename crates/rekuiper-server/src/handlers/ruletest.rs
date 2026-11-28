@@ -459,6 +459,7 @@ mod tests {
     async fn test_sse_router_rejects_unauthenticated_when_auth_enabled() {
         let mut config = rekuiper_conf::KuiperConfig::default();
         config.basic.fleet_token = Some("secret-fleet-token-123".to_string());
+        config.basic.ui_password = Some("strong-management-password-123".to_string());
         let bus = rekuiper_core::runtime::StreamBus::new();
         let stream_mgr = rekuiper_core::StreamManager::new();
         let table_mgr = rekuiper_core::TableManager::new();
@@ -482,14 +483,22 @@ mod tests {
         let resp = app.clone().oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 
-        // Request with valid bearer token is authorized
+        // A fleet credential must not authorize the SSE management listener.
         let req_auth = Request::builder()
             .uri("/test/rule1")
             .header("Authorization", "Bearer secret-fleet-token-123")
             .body(Body::empty())
             .unwrap();
-        let resp_auth = app.oneshot(req_auth).await.unwrap();
-        assert_ne!(resp_auth.status(), StatusCode::UNAUTHORIZED);
+        let resp_auth = app.clone().oneshot(req_auth).await.unwrap();
+        assert_eq!(resp_auth.status(), StatusCode::UNAUTHORIZED);
+
+        let req_admin = Request::builder()
+            .uri("/test/rule1")
+            .header("Authorization", "Bearer strong-management-password-123")
+            .body(Body::empty())
+            .unwrap();
+        let resp_admin = app.oneshot(req_admin).await.unwrap();
+        assert_ne!(resp_admin.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

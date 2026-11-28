@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use axum::{
     body::Body,
     extract::{Path, Query, State, WebSocketUpgrade},
-    http::{Request, StatusCode},
+    http::{header, HeaderMap, Request, StatusCode},
     response::{IntoResponse, Response},
     routing::{any, get, post},
     Json, Router,
@@ -963,11 +963,49 @@ impl AsyncWrite for AxumWsStreamAdapter {
 // Server-Side WebSocket Acceptor (/fleet/ws)
 // ============================================================================
 
-pub async fn fleet_ws_acceptor(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    ws.on_upgrade(move |socket| handle_fleet_ws_client(socket, state))
+pub async fn fleet_ws_acceptor(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let device_id = headers
+        .get("x-rekuiper-device-id")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or("");
+    let expected_token = state
+        .config
+        .read()
+        .basic
+        .fleet_device_tokens
+        .get(device_id)
+        .cloned();
+    if device_id.is_empty()
+        || device_id.len() > 128
+        || token.is_empty()
+        || !expected_token
+            .as_deref()
+            .is_some_and(|expected| crate::state::constant_time_eq(token, expected))
+    {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "Invalid fleet device credentials\n",
+        )
+            .into_response();
+    }
+    let device_id = device_id.to_string();
+    ws.on_upgrade(move |socket| handle_fleet_ws_client(socket, state, device_id))
 }
 
-pub async fn handle_fleet_ws_client(socket: AxumWebSocket, state: AppState) {
+pub async fn handle_fleet_ws_client(
+    socket: AxumWebSocket,
+    state: AppState,
+    authenticated_device_id: String,
+) {
     let adapter = AxumWsStreamAdapter::new(socket);
     let mut cfg = yamux::Config::default();
     cfg.set_read_after_close(true);
@@ -1018,10 +1056,11 @@ pub async fn handle_fleet_ws_client(socket: AxumWebSocket, state: AppState) {
     let (mut read_half, mut write_half) = futures::AsyncReadExt::split(ctrl_stream);
 
     // Read initial registration frame
-    let first_frame = match read_frame(&mut read_half).await {
-        Ok(f) => f,
-        Err(_) => return,
-    };
+    let first_frame =
+        match tokio::time::timeout(Duration::from_secs(10), read_frame(&mut read_half)).await {
+            Ok(Ok(frame)) => frame,
+            _ => return,
+        };
 
     let initial_hb: AgentHeartbeat = match serde_json::from_slice(&first_frame) {
         Ok(hb) => hb,
@@ -1031,7 +1070,12 @@ pub async fn handle_fleet_ws_client(socket: AxumWebSocket, state: AppState) {
         }
     };
 
-    let device_id = initial_hb.agent_id.clone();
+    if initial_hb.agent_id != authenticated_device_id {
+        tracing::warn!("Fleet registration device ID did not match authenticated identity");
+        return;
+    }
+
+    let device_id = authenticated_device_id;
     state.fleet.register_or_update_heartbeat(initial_hb);
 
     // Register active connection with monotonic session ID
@@ -1062,6 +1106,7 @@ pub async fn handle_fleet_ws_client(socket: AxumWebSocket, state: AppState) {
         Arc::new(tokio::sync::Mutex::new(std::collections::VecDeque::new()));
 
     let pending_reply_reader = pending_replies.clone();
+    let authenticated_reader_id = device_id.clone();
     let reader_task = tokio::spawn(async move {
         while let Ok(bytes) = read_frame(&mut read_half).await {
             if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
@@ -1074,7 +1119,13 @@ pub async fn handle_fleet_ws_client(socket: AxumWebSocket, state: AppState) {
                 }
             }
             if let Ok(hb) = serde_json::from_slice::<AgentHeartbeat>(&bytes) {
-                fleet_clone_session.register_or_update_heartbeat(hb);
+                if hb.agent_id == authenticated_reader_id {
+                    fleet_clone_session.register_or_update_heartbeat(hb);
+                } else {
+                    tracing::warn!(
+                        "Fleet heartbeat device ID did not match authenticated identity"
+                    );
+                }
             }
         }
     });
@@ -1415,7 +1466,7 @@ async fn proxy_internal(
 
     // Format HTTP/1.1 wire request
     let (parts, body) = req.into_parts();
-    let body_bytes = match axum::body::to_bytes(body, 32 * 1024 * 1024).await {
+    let body_bytes = match axum::body::to_bytes(body, 8 * 1024 * 1024).await {
         Ok(b) => b,
         Err(e) => {
             return (
@@ -1452,6 +1503,7 @@ async fn proxy_internal(
     let _ = stream.flush().await;
 
     // Read HTTP response from edge agent's local router
+    const MAX_PROXY_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
     let mut resp_bytes = Vec::new();
     let mut buf = [0u8; 8192];
     let mut expected_total: Option<usize> = None;
@@ -1461,6 +1513,12 @@ async fn proxy_internal(
             let n = stream.read(&mut buf).await?;
             if n == 0 {
                 break;
+            }
+            if resp_bytes.len().saturating_add(n) > MAX_PROXY_RESPONSE_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "edge gateway proxy response exceeds 8 MiB limit",
+                ));
             }
             resp_bytes.extend_from_slice(&buf[..n]);
 
@@ -1477,7 +1535,13 @@ async fn proxy_internal(
                         }
                     }
                     if let Some(len) = cl {
-                        expected_total = Some(pos + 4 + len);
+                        expected_total = pos.checked_add(4).and_then(|n| n.checked_add(len));
+                        if expected_total.is_none_or(|n| n > MAX_PROXY_RESPONSE_BYTES) {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "edge gateway proxy content length exceeds 8 MiB limit",
+                            ));
+                        }
                     }
                 }
             }
@@ -1492,6 +1556,13 @@ async fn proxy_internal(
     })
     .await;
 
+    if let Ok(Err(e)) = &read_result {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"error": e.to_string()})),
+        )
+            .into_response();
+    }
     if read_result.is_err() || resp_bytes.is_empty() {
         return (
             StatusCode::GATEWAY_TIMEOUT,
