@@ -4,7 +4,7 @@
 
 rekuiper is a single-binary **MQTT rule engine** and **streaming SQL processor** written in **Rust**. It sits between your devices and your cloud—filtering, aggregating, and routing live telemetry over MQTT, Kafka, HTTP, Modbus, and OPC-UA on the gateway itself, so you send upstream only what matters.
 
-[![Release](https://img.shields.io/badge/release-v1.0.0--rc5-blue.svg)](https://github.com/Indus-Stack/rekuiper/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12-blue.svg)](https://github.com/Indus-Stack/rekuiper/releases)
 [![Rust CI](https://github.com/Indus-Stack/rekuiper/actions/workflows/ci.yml/badge.svg)](https://github.com/Indus-Stack/rekuiper/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-yellow.svg)](LICENSE)
 [![Docker Pulls](https://img.shields.io/docker/pulls/indusstack/rekuiper?color=blue&logo=docker)](https://hub.docker.com/r/indusstack/rekuiper)
@@ -34,13 +34,16 @@ This demo needs only Docker. A built-in simulator makes the data.
 **1. Start the engine.**
 
 ```bash
-docker run -d --name rekuiper -p 9081:9081 indusstack/rekuiper:1.0.0-rc5
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
+docker run -d --name rekuiper -p 127.0.0.1:9081:9081 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" indusstack/rekuiper:2026.12
 ```
 
 **2. Register simulated sensor readings, ten per second.**
 
 ```bash
 curl -X PUT http://localhost:9081/metadata/sources/simulator/confKeys/demo \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "data": [
@@ -57,6 +60,7 @@ curl -X PUT http://localhost:9081/metadata/sources/simulator/confKeys/demo \
 
 ```bash
 curl -X POST http://localhost:9081/streams \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{"sql": "CREATE STREAM demo () WITH (TYPE=\"simulator\", CONF_KEY=\"demo\")"}'
 ```
@@ -65,6 +69,7 @@ curl -X POST http://localhost:9081/streams \
 
 ```bash
 curl -X POST http://localhost:9081/rules \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "id": "five_second_summary",
@@ -184,9 +189,9 @@ rekuiper implements the eKuiper REST API, SQL dialect, rule format, and `kuiper`
 
 | Method | Command or link |
 | :--- | :--- |
-| Docker | `docker run -d -p 9081:9081 indusstack/rekuiper:1.0.0-rc5` |
-| Docker Compose | `REKUIPER_UI_PASSWORD=<unique-16+-character-secret> docker compose -f deploy/docker/docker-compose.yml up -d` |
-| Kubernetes | `helm install rekuiper deploy/chart/rekuiper` ([chart docs](deploy/chart/rekuiper/README.md)) |
+| Docker | [Authenticated Docker quick start](docs/en_US/installation.md#2-run-with-docker) |
+| Docker Compose | [Compose installation with a management password](docs/en_US/installation.md#3-production-deployment-with-docker-compose) |
+| Kubernetes | [Chart installation with a management Secret](deploy/chart/rekuiper/README.md#install-the-chart) |
 | Binaries | [Releases](https://github.com/Indus-Stack/rekuiper/releases) |
 | Source | `cargo build --release -p kuiperd` |
 

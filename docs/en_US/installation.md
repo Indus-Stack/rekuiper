@@ -25,19 +25,22 @@ Docker provides a consistent deployment method for edge gateways.
 Start the container:
 
 ```shell
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d \
   --name rekuiper \
   -p 127.0.0.1:9081:9081 \
   -p 127.0.0.1:20499:20499 \
   -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
-  indusstack/rekuiper:1.0.0-rc5
+  indusstack/rekuiper:2026.12
 ```
 
 ### Production Deployment with Persistent Storage
 
-For production environments, mount host directories for stream schemas, rule definitions, and state databases:
+For production environments, mount host directories for stream schemas, rule definitions, and state databases. Keep the SQLite database and its sibling `-wal` file writable only by the container's UID 1001; do not mount a directory writable by a less-trusted user or workload:
 
 ```shell
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
+sudo install -d -m 0700 -o 1001 -g 1001 /var/lib/rekuiper/data /var/log/rekuiper
 docker run -d \
   --name rekuiper \
   --restart unless-stopped \
@@ -45,12 +48,13 @@ docker run -d \
   -p 127.0.0.1:20499:20499 \
   -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -v /var/lib/rekuiper/data:/kuiper/data \
-  -v /var/lib/rekuiper/etc:/kuiper/etc \
   -v /var/log/rekuiper:/kuiper/log \
   -e KUIPER__BASIC__PROMETHEUS="true" \
   -e LOG_LEVEL="info" \
-  indusstack/rekuiper:1.0.0-rc5
+  indusstack/rekuiper:2026.12
 ```
+
+The image supplies its default `/kuiper/etc` configuration. Mount a custom configuration only after preparing that directory with the required files; an empty bind mount would hide the image defaults.
 
 Verify service availability:
 
@@ -88,9 +92,9 @@ Prebuilt binaries are available on [GitHub Releases](https://github.com/Indus-St
 
 ```shell
 # Example for Linux x86_64 (replace with desired release tag)
-curl -LO https://github.com/Indus-Stack/rekuiper/releases/download/v1.0.0-rc5/rekuiperd-x86_64-unknown-linux-musl.tar.gz
-tar -xzf rekuiperd-x86_64-unknown-linux-musl.tar.gz
-cd rekuiper
+curl -LO https://github.com/Indus-Stack/rekuiper/releases/download/v2026.12/rekuiper-v2026.12-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf rekuiper-v2026.12-x86_64-unknown-linux-gnu.tar.gz
+cd rekuiper-v2026.12-x86_64-unknown-linux-gnu
 
 # Start the daemon
 ./bin/kuiperd
@@ -185,6 +189,8 @@ cd rekuiper
 kubectl create secret generic rekuiper-management --from-literal=ui-password='replace-with-a-unique-16-character-password'
 helm install rekuiper deploy/chart/rekuiper --set management.existingSecret=rekuiper-management
 ```
+
+If using an existing persistent volume claim, verify the SQLite database and its sibling `-wal` file are writable only by the rekuiper container UID 1001. The access mode alone is not a file-permission boundary.
 
 ### Custom Configurations
 

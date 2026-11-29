@@ -2272,7 +2272,7 @@ dependencies = [
 
 [[package]]
 name = "kuiperd"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3333,7 +3333,7 @@ dependencies = [
 
 [[package]]
 name = "rekuiper-cli"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3348,7 +3348,7 @@ dependencies = [
 
 [[package]]
 name = "rekuiper-conf"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -3358,7 +3358,7 @@ dependencies = [
 
 [[package]]
 name = "rekuiper-connectors"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "arrow",
@@ -3392,7 +3392,7 @@ dependencies = [
 
 [[package]]
 name = "rekuiper-core"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3414,7 +3414,7 @@ dependencies = [
 
 [[package]]
 name = "rekuiper-mcp"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3429,7 +3429,7 @@ dependencies = [
 
 [[package]]
 name = "rekuiper-server"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3464,7 +3464,7 @@ dependencies = [
 
 [[package]]
 name = "rekuiper-sql"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -3583,7 +3583,7 @@ dependencies = [
 
 [[package]]
 name = "rule-engine"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "kuiperd",
@@ -3594,7 +3594,7 @@ dependencies = [
 
 [[package]]
 name = "ruleengine"
-version = "1.0.0-rc5"
+version = "2026.12.0"
 dependencies = [
  "anyhow",
  "kuiperd",

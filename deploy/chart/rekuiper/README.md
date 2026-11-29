@@ -1,7 +1,7 @@
 # rekuiper Helm Chart
 A lightweight, high-performance edge streaming SQL engine for Kubernetes.
 
-![Version: 1.5.0](https://img.shields.io/badge/Version-1.5.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.0.0--rc5](https://img.shields.io/badge/AppVersion-1.0.0--rc5-informational?style=flat-square)
+![Version: 1.5.1](https://img.shields.io/badge/Version-1.5.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 2026.12](https://img.shields.io/badge/AppVersion-2026.12-informational?style=flat-square)
 
 ## Install the Chart
 
@@ -12,13 +12,15 @@ kubectl create secret generic rekuiper-management --from-literal=ui-password='re
 helm install rekuiper deploy/chart/rekuiper --set management.existingSecret=rekuiper-management
 ```
 
+For an existing claim, verify the mounted SQLite database, its sibling `-wal` file, and their parent directory cannot be written by a less-trusted workload. The chart runs the container as UID 1001; `ReadWriteOnce` alone does not set file ownership or prevent another pod on the same node from accessing a shared volume.
+
 ## Custom Values Example
 
 ```bash
 helm install rekuiper deploy/chart/rekuiper \
   --set management.existingSecret=rekuiper-management \
   --set image.repository=indusstack/rekuiper \
-  --set image.tag=1.0.0-rc5
+  --set image.tag=2026.12
 ```
 
 ## Uninstall Chart

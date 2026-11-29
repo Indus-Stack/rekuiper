@@ -8,7 +8,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! rule-engine = "1.0.0-rc5"
+//! rule-engine = "2026.12.0"
 //! ```
 //!
 //! ### Using the Streaming SQL Engine

@@ -6,15 +6,15 @@ This document describes how to run **rekuiper** in Docker. It also describes how
 
 ## 1. Start rekuiper
 
-Start rekuiper with all standard network ports exposed:
+Set a unique management password and publish the REST port only on host loopback:
 
 ```shell
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d \
   --name rekuiper \
-  -p 9081:9081 \
-  -p 20498:20498 \
-  -p 20499:20499 \
-  indusstack/rekuiper:1.0.0-rc5
+  -p 127.0.0.1:9081:9081 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
+  indusstack/rekuiper:2026.12
 ```
 
 Verify that the engine operates and responds:
@@ -36,6 +36,7 @@ A **Stream** defines the incoming data schema and the protocol source. Create an
 
 ```shell
 curl -X POST http://localhost:9081/streams \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "sql": "CREATE STREAM demo (temperature float, humidity bigint) WITH (DATASOURCE=\"demo\", FORMAT=\"JSON\")"
@@ -57,6 +58,7 @@ Create a rule named `rule_high_temp`. This rule triggers when `temperature` is g
 
 ```shell
 curl -X POST http://localhost:9081/rules \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "id": "rule_high_temp",
@@ -83,11 +85,13 @@ Send test sensor readings through the rekuiper HTTP push endpoint:
 ```shell
 # 1. Send an event below the threshold (temperature = 22.0) - The engine filters this out
 curl -X POST http://localhost:9081/streams/demo/data \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{"temperature": 22.0, "humidity": 45}'
 
 # 2. Send an event above the threshold (temperature = 34.8) - The engine triggers the rule
 curl -X POST http://localhost:9081/streams/demo/data \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{"temperature": 34.8, "humidity": 55}'
 ```
@@ -99,7 +103,7 @@ curl -X POST http://localhost:9081/streams/demo/data \
 Check the real-time metrics of the rule:
 
 ```shell
-curl http://localhost:9081/rules/rule_high_temp/status
+curl -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" http://localhost:9081/rules/rule_high_temp/status
 ```
 
 **Output:**

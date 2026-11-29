@@ -1,7 +1,7 @@
 # indusstack/rekuiper
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/indusstack/rekuiper?color=blue&logo=docker)](https://hub.docker.com/r/indusstack/rekuiper)
-[![Release](https://img.shields.io/badge/release-v1.0.0--rc5-blue.svg)](https://github.com/Indus-Stack/rekuiper/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12-blue.svg)](https://github.com/Indus-Stack/rekuiper/releases)
 [![Rust CI](https://github.com/Indus-Stack/rekuiper/actions/workflows/ci.yml/badge.svg)](https://github.com/Indus-Stack/rekuiper/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-yellow.svg)](https://github.com/Indus-Stack/rekuiper/blob/main/LICENSE)
 
@@ -18,12 +18,13 @@
 Start `rekuiper` with the REST API and Prometheus metrics enabled:
 
 ```bash
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d --name rekuiper \
   -p 127.0.0.1:9081:9081 -p 127.0.0.1:59720:59720 -p 127.0.0.1:20499:20499 \
   -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -e KUIPER__BASIC__CONSOLELOG=true \
   -e KUIPER__BASIC__PROMETHEUS=true \
-  indusstack/rekuiper:1.0.0-rc5
+  indusstack/rekuiper:2026.12
 ```
 
 Check engine status:
@@ -47,6 +48,7 @@ Clone the repository and start the multi-service stack:
 ```bash
 git clone https://github.com/Indus-Stack/rekuiper.git
 cd rekuiper
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker compose -f deploy/docker/docker-compose.yml up -d
 ```
 
@@ -137,13 +139,16 @@ Override configuration keys in `etc/kuiper.yaml` with double underscores: `KUIPE
 
 ### Run with Persistent Volumes
 
+Keep the Docker volume or bind-mounted SQLite database and its `-wal` file writable only by the container's UID 1001. Check ownership and directory permissions before using an existing volume.
+
 ```bash
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d --name rekuiper \
   -p 127.0.0.1:9081:9081 -p 127.0.0.1:59720:59720 -p 127.0.0.1:20499:20499 \
   -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -v rekuiper-data:/kuiper/data \
   -v rekuiper-etc:/kuiper/etc \
-  indusstack/rekuiper:1.0.0-rc5
+  indusstack/rekuiper:2026.12
 ```
 
 ---

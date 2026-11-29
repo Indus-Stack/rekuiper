@@ -4,12 +4,9 @@
 
 | Version | Supported |
 | :--- | :--- |
-| v1.0.0-rc5 (Latest) | :white_check_mark: |
-| v1.0.0-rc4 | :white_check_mark: |
-| v1.0.0-rc3 | :white_check_mark: |
-| v1.0.0-rc2 | :white_check_mark: |
-| v1.0.0-rc1 | :white_check_mark: |
-| v0.509-beta | :white_check_mark: |
+| v2026.12 (GA) | :white_check_mark: |
+| v1.0.0-rc5 and earlier release candidates | :x: |
+| v0.509-beta | :x: |
 | < v0.509-beta | :x: |
 
 ## Report a Security Vulnerability

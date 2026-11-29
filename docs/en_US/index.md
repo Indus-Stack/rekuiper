@@ -88,17 +88,20 @@ This demo requires Docker. A built-in simulator generates sensor readings.
 **1. Start the engine.**
 
 ```shell
-docker run -d --name rekuiper -p 9081:9081 indusstack/rekuiper:1.0.0-rc5
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
+docker run -d --name rekuiper -p 127.0.0.1:9081:9081 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" indusstack/rekuiper:2026.12
 ```
 
 ::: tip Built-in Web Observability UI
-Open [http://localhost:9081/ui](http://localhost:9081/ui) in your browser to inspect live streams, rules, and rule metrics without installing companion containers.
+Open [http://localhost:9081/ui](http://localhost:9081/ui) in your browser and sign in with the management password to inspect live streams, rules, and rule metrics without installing companion containers.
 :::
 
 **2. Register simulated sensor readings (ten events per second).**
 
 ```shell
 curl -X PUT http://localhost:9081/metadata/sources/simulator/confKeys/demo \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "data": [
@@ -115,6 +118,7 @@ curl -X PUT http://localhost:9081/metadata/sources/simulator/confKeys/demo \
 
 ```shell
 curl -X POST http://localhost:9081/streams \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{"sql": "CREATE STREAM demo () WITH (TYPE=\"simulator\", CONF_KEY=\"demo\")"}'
 ```
@@ -123,6 +127,7 @@ curl -X POST http://localhost:9081/streams \
 
 ```shell
 curl -X POST http://localhost:9081/rules \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "id": "five_second_summary",
