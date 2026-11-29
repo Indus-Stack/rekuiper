@@ -59,7 +59,7 @@ docker run -d \
   -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -v $(pwd)/data:/kuiper/data \
   -v $(pwd)/etc:/kuiper/etc \
-  indusstack/rekuiper:2026.12
+  indusstack/rekuiper:2026.12.1
 ```
 
 ```bash [Native Systemd Service]

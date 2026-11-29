@@ -5,28 +5,18 @@ targets = []
 version = 2
 yanked = "deny"
 ignore = [
+    # Direct and standalone-consumer Chrono dependencies are forbidden by CI.
+    { id = "RUSTSEC-2026-0543", reason = "Chrono 0.4.45 via Arrow/Parquet 60.1.0 and rskafka 0.6.0 | owner=@ankur-paan | profiles=workspace,release-binaries,docker | tracking=Indus-Stack/rekuiper#66 | expiry=2026-12-18" },
+
     # Transitive via rumqttc 0.25.1 (pins rustls-webpki ^0.102.8 and rustls-pemfile ^2.2.0).
-    # Rekuiper does not use CRLs or URI/wildcard X.509 name constraints in MQTT TLS.
+    # Rekuiper configures the MQTT verifier without certificate revocation lists.
     # Remove once upstream rumqttc updates direct dependency to rustls-webpki >= 0.103.13 and drops rustls-pemfile.
-    { id = "RUSTSEC-2026-0049", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; CRL distribution points not used" },
-    { id = "RUSTSEC-2026-0098", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; URI name constraints not used" },
-    { id = "RUSTSEC-2026-0099", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; wildcard name constraints not used" },
-    { id = "RUSTSEC-2026-0104", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; CRL parsing not used" },
-    { id = "RUSTSEC-2025-0134", reason = "Transitive via rumqttc -> rustls-pemfile 2.2.0 (unmaintained notice); awaiting upstream migration to rustls-pki-types" },
+    { id = "RUSTSEC-2026-0049", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; CRL distribution points not used | owner=@ankur-paan | profiles=workspace,release-binaries,docker | tracking=Indus-Stack/rekuiper#68 | expiry=2026-12-18" },
+    { id = "RUSTSEC-2026-0098", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; URI name constraint risk requires a misissued broker certificate under a trusted CA | owner=@ankur-paan | profiles=workspace,release-binaries,docker | tracking=Indus-Stack/rekuiper#68 | expiry=2026-12-18" },
+    { id = "RUSTSEC-2026-0099", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; DNS wildcard constraint risk requires a misissued broker certificate under a trusted CA | owner=@ankur-paan | profiles=workspace,release-binaries,docker | tracking=Indus-Stack/rekuiper#68 | expiry=2026-12-18" },
+    { id = "RUSTSEC-2026-0104", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; CRL parsing not used | owner=@ankur-paan | profiles=workspace,release-binaries,docker | tracking=Indus-Stack/rekuiper#68 | expiry=2026-12-18" },
+    { id = "RUSTSEC-2025-0134", reason = "Transitive via rumqttc -> rustls-pemfile 2.2.0 (unmaintained notice); awaiting upstream migration to rustls-pki-types | owner=@ankur-paan | profiles=workspace,release-binaries,docker | tracking=Indus-Stack/rekuiper#68 | expiry=2026-12-18" },
 
-    # Transitive unmaintained notices (non-vulnerability):
-    { id = "RUSTSEC-2024-0384", reason = "Transitive via lapin -> async-io -> fastrand -> instant 0.1.13 (wasm32-only target dependency, never compiled on native targets)" },
-    { id = "RUSTSEC-2024-0436", reason = "Transitive proc-macro paste 1.0.15 via parquet/wasmi/boa_engine; compile-time only, awaiting upstream migration to pastey" },
+    { id = "RUSTSEC-2026-0382", reason = "Transitive via rumqttc -> rustls-webpki 0.102.8; emSign path-validation risk remains on the older WebPKI branch required by rumqttc | owner=@ankur-paan | profiles=workspace,release-binaries,docker | tracking=Indus-Stack/rekuiper#68 | expiry=2026-12-18" },
 
-    # Temporary GA dispositions, reviewed 2026-11-28; revisit for the February 2027 release.
-    # Reachability and operating constraints: docs/en_US/operation/advisory_exceptions.md.
-    { id = "RUSTSEC-2026-0382", reason = "rumqttc 0.25.1 uses rustls-webpki 0.102.8 only as an error type in inspected TLS source; its TLS connector uses patched 0.103.16. Reassess by February 2027 release" },
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice, not a known vulnerability; migrate to a maintained time crate by February 2027 release" },
-    { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained notice, not a known vulnerability; migrate by February 2027 release" },
-    { id = "RUSTSEC-2026-0559", reason = "chrono-tz-build unmaintained notice, build-time crate; migrate by February 2027 release" },
-
-    # Transitive via sqlx 0.8.6 -> sqlx-sqlite 0.8.6 -> libsqlite3-sys 0.30.1 (even sqlx-sqlite 0.9.0 caps libsqlite3-sys at <0.38.0).
-    # A configured SQL connector can open other SQLite paths. Keep its DB and -wal files
-    # unwritable by less-trusted users. Upgrade or replace sqlx-sqlite by February 2027.
-    { id = "RUSTSEC-2026-0459", reason = "Bundled SQLite through sqlx-sqlite 0.8.6; crafted DB/-wal pair requires less-trusted local file write and operator-configured path. Require protected volumes; remediate by February 2027 release" },
 ]

@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | :--- | :--- |
-| v2026.12 (GA) | :white_check_mark: |
+| v2026.12.1 | :white_check_mark: |
+| v2026.12 (GA, superseded by security patch) | :x: |
 | v1.0.0-rc5 and earlier release candidates | :x: |
 | v0.509-beta | :x: |
 | < v0.509-beta | :x: |

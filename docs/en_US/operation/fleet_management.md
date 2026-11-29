@@ -80,7 +80,7 @@ The Control Plane records all registered edge gateways in memory and persists al
   },
   "endpoint": "ws://connected",
   "status": "online",
-  "version": "2026.12.0",
+  "version": "2026.12.1",
   "last_heartbeat": 1740000000,
   "cpu_usage": 14.2,
   "memory_mb": 46.0,

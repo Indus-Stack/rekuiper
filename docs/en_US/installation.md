@@ -31,7 +31,7 @@ docker run -d \
   -p 127.0.0.1:9081:9081 \
   -p 127.0.0.1:20499:20499 \
   -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
-  indusstack/rekuiper:2026.12
+  indusstack/rekuiper:2026.12.1
 ```
 
 ### Production Deployment with Persistent Storage
@@ -51,7 +51,7 @@ docker run -d \
   -v /var/log/rekuiper:/kuiper/log \
   -e KUIPER__BASIC__PROMETHEUS="true" \
   -e LOG_LEVEL="info" \
-  indusstack/rekuiper:2026.12
+  indusstack/rekuiper:2026.12.1
 ```
 
 The image supplies its default `/kuiper/etc` configuration. Mount a custom configuration only after preparing that directory with the required files; an empty bind mount would hide the image defaults.
@@ -92,9 +92,9 @@ Prebuilt binaries are available on [GitHub Releases](https://github.com/Indus-St
 
 ```shell
 # Example for Linux x86_64 (replace with desired release tag)
-curl -LO https://github.com/Indus-Stack/rekuiper/releases/download/v2026.12/rekuiper-v2026.12-x86_64-unknown-linux-gnu.tar.gz
-tar -xzf rekuiper-v2026.12-x86_64-unknown-linux-gnu.tar.gz
-cd rekuiper-v2026.12-x86_64-unknown-linux-gnu
+curl -LO https://github.com/Indus-Stack/rekuiper/releases/download/v2026.12.1/rekuiper-v2026.12.1-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf rekuiper-v2026.12.1-x86_64-unknown-linux-gnu.tar.gz
+cd rekuiper-v2026.12.1-x86_64-unknown-linux-gnu
 
 # Start the daemon
 ./bin/kuiperd

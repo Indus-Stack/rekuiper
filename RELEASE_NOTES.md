@@ -1,3 +1,13 @@
+# Release Notes - rekuiper v2026.12.1
+
+This security maintenance release builds on v2026.12. It upgrades SQLx to 0.9.1 and bundled SQLite to 3.54.1, removing the SQLite WAL memory-exposure advisory exception. Rekuiper's direct date and timezone code now uses Jiff; Arrow/Parquet and Kafka can still bring Chrono into the connector build.
+
+Arrow/Parquet 60.1 removes Thrift, Lapin 4 removes instant, and Wasmi 1.1 and Boa 0.22 remove paste. The release pipeline records the packaged SQLite version and dependency inventory, and attaches SPDX SBOM attestations to Docker images. Remaining upstream dependency constraints and expiry dates are tracked in [dependency maintenance](docs/dependency-maintenance.md).
+
+Public tag: `v2026.12.1`. Docker image: `indusstack/rekuiper:2026.12.1` (plus `latest`). Cargo crates use version `2026.12.1`.
+
+---
+
 # Release Notes - rekuiper v2026.12 GA
 
 `rekuiper` v2026.12 is the first stable release. It carries the GA security fixes merged after rc5 and uses authenticated management access when exposed beyond loopback.

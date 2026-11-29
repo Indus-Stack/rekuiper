@@ -4,7 +4,7 @@
 
 rekuiper is a single-binary **MQTT rule engine** and **streaming SQL processor** written in **Rust**. It sits between your devices and your cloud—filtering, aggregating, and routing live telemetry over MQTT, Kafka, HTTP, Modbus, and OPC-UA on the gateway itself, so you send upstream only what matters.
 
-[![Release](https://img.shields.io/badge/release-v2026.12-blue.svg)](https://github.com/Indus-Stack/rekuiper/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.1-blue.svg)](https://github.com/Indus-Stack/rekuiper/releases)
 [![Rust CI](https://github.com/Indus-Stack/rekuiper/actions/workflows/ci.yml/badge.svg)](https://github.com/Indus-Stack/rekuiper/actions/workflows/ci.yml)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-yellow.svg)](LICENSE)
 [![Docker Pulls](https://img.shields.io/docker/pulls/indusstack/rekuiper?color=blue&logo=docker)](https://hub.docker.com/r/indusstack/rekuiper)
@@ -36,7 +36,7 @@ This demo needs only Docker. A built-in simulator makes the data.
 ```bash
 export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d --name rekuiper -p 127.0.0.1:9081:9081 \
-  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" indusstack/rekuiper:2026.12
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" indusstack/rekuiper:2026.12.1
 ```
 
 **2. Register simulated sensor readings, ten per second.**

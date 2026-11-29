@@ -90,7 +90,7 @@ This demo requires Docker. A built-in simulator generates sensor readings.
 ```shell
 export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d --name rekuiper -p 127.0.0.1:9081:9081 \
-  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" indusstack/rekuiper:2026.12
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" indusstack/rekuiper:2026.12.1
 ```
 
 ::: tip Built-in Web Observability UI
