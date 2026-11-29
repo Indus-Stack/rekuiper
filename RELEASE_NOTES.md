@@ -1,3 +1,17 @@
+# Release Notes - rekuiper v2026.12 GA
+
+`rekuiper` v2026.12 is the first stable release. It carries the GA security fixes merged after rc5 and uses authenticated management access when exposed beyond loopback.
+
+Key changes:
+- **Management and deployment security**: Non-loopback REST/SSE listeners require management authentication. Docker Compose requires a 16+ character password and binds host management ports to loopback; Helm requires a management Secret. The default Compose stack no longer starts an anonymous MQTT broker or unprotected Redis.
+- **Input and credential protection**: Rule IDs and console handlers are protected against stored script injection. Fleet devices use dedicated credentials with bounded WebSocket frames. Secret-bearing configuration responses are redacted, JWT claims are validated strictly, and outbound HTTP requests reject unsafe redirects and DNS results.
+- **TLS and dependency safety**: Unsupported native REST TLS settings fail startup; terminate HTTPS at a trusted proxy. The locked `url`, Parquet, and current `rustls-webpki` dependencies were updated. The release workflow runs the RustSec advisory gate.
+- **Temporary dependency dispositions**: The remaining `rumqttc` verifier dependency, bundled SQLite, and unmaintained time-crate advisories have documented, conditional exceptions for remediation in the February 2027 release. Review the [operating conditions](https://github.com/Indus-Stack/rekuiper/blob/v2026.12/docs/en_US/operation/advisory_exceptions.md) before deploying.
+
+Public tag: `v2026.12`. Docker image: `indusstack/rekuiper:2026.12` (plus `latest`). Cargo crates use the SemVer-compatible version `2026.12.0`. Helm chart: `deploy/chart/rekuiper` (`version: 1.5.1`, `appVersion: 2026.12`). Existing rc5 benchmark numbers remain labeled as rc5 measurements; they are not new GA benchmark claims.
+
+---
+
 # Release Notes - rekuiper v1.0.0-rc5
 
 `rekuiper` v1.0.0-rc5 is a security, resilience, and performance release candidate that remediates newly disclosed RustSec advisories (`tokio` and `zstd`), hardens REST/OTLP/UI authentication and network boundaries, adds deterministic WASM fuel metering and instance pooling, persists Fleet Control Plane state across restarts, and reaches **2,464,711 events/s** in single-core zero-parse SQL benchmarks.

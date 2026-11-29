@@ -1,9 +1,9 @@
 # Reliability Qualification, Scope, and Verification Status
 
-> **Release Version**: `1.0.0-rc5`  
+> **Qualification baseline**: `1.0.0-rc5` (historical)
 > **Status**: **Release Candidate 5** (Pre-GA)
 
-This document defines verified capabilities, failure recovery semantics, operational procedures, and the qualification harness for **rekuiper** (`1.0.0-rc5`).
+This document records the verified capabilities, failure recovery semantics, operational procedures, and qualification harness for the **rekuiper** `1.0.0-rc5` baseline. Its results should not be presented as measurements of the later `2026.12` GA build.
 
 ## 1. Implemented Capabilities and Verification Status
 

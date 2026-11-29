@@ -132,12 +132,14 @@ basic:
 When running in Docker, enable metrics using environment variables:
 
 ```shell
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d \
   --name rekuiper \
-  -p 9081:9081 \
-  -p 20499:20499 \
+  -p 127.0.0.1:9081:9081 \
+  -p 127.0.0.1:20499:20499 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -e KUIPER__BASIC__PROMETHEUS=true \
-  indusstack/rekuiper:1.0.0-rc5
+  indusstack/rekuiper:2026.12
 ```
 
 The server exposes raw Prometheus metrics on `http://localhost:20499/metrics`.

@@ -2,7 +2,7 @@
 
 All notable changes to `rekuiper` are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/2026.12/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > Note (2026-09-12 benchmark audit): pre-0.424 throughput/parity lines below are
@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > No latency-histogram p99 is claimed.
 
 ## [Unreleased]
+
+## [2026.12]
+
+### Security
+- Require authentication for externally bound management listeners, scope fleet credentials to fleet operations, bound fleet frames, and redact secrets from configuration responses.
+- Validate rule IDs and console handler values; enforce stricter JWT claims, DNS and redirect checks for outbound HTTP, and fail closed on unsupported native REST TLS settings.
+- Secure Docker Compose and Helm defaults; update vulnerable `url`, Parquet, and current `rustls-webpki` dependencies. Add the advisory gate to the release workflow and document temporary dependency exceptions through February 2027.
 
 ### Changed
 - **jemalloc allocator on Unix**: The `kuiperd` library now sets jemalloc as the global allocator on Unix targets. The musl system allocator serializes concurrent allocations behind one lock, which limited multi-core throughput in the Docker image. Windows keeps the system allocator.

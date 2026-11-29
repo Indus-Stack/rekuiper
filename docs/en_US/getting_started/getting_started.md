@@ -21,12 +21,12 @@ An industrial sensor transmits temperature and humidity readings each second. Th
 Start rekuiper in Docker:
 
 ```shell
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d \
   --name rekuiper \
-  -p 9081:9081 \
-  -p 20498:20498 \
-  -p 20499:20499 \
-  indusstack/rekuiper:1.0.0-rc5
+  -p 127.0.0.1:9081:9081 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
+  indusstack/rekuiper:2026.12
 ```
 
 Verify that the server operates:
@@ -48,6 +48,7 @@ Define a stream named `sensor_stream`. The stream receives data from the `sensor
 
 ```shell
 curl -X POST http://localhost:9081/streams \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "sql": "CREATE STREAM sensor_stream (temperature float, humidity bigint) WITH (DATASOURCE=\"sensor/data\", FORMAT=\"JSON\")"
@@ -60,6 +61,7 @@ Deploy a rule that calculates the average temperature across a 10-second tumblin
 
 ```shell
 curl -X POST http://localhost:9081/rules \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "id": "temp_monitor_rule",
@@ -78,10 +80,12 @@ Send sample events to the stream:
 
 ```shell
 curl -X POST http://localhost:9081/streams/sensor_stream/data \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{"temperature": 32.5, "humidity": 65}'
 
 curl -X POST http://localhost:9081/streams/sensor_stream/data \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{"temperature": 35.0, "humidity": 68}'
 ```
@@ -91,7 +95,7 @@ curl -X POST http://localhost:9081/streams/sensor_stream/data \
 Check the runtime execution metrics:
 
 ```shell
-curl http://localhost:9081/rules/temp_monitor_rule/status
+curl -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" http://localhost:9081/rules/temp_monitor_rule/status
 ```
 
 ---
@@ -105,6 +109,9 @@ Execute CLI commands directly inside the running container:
 ```shell
 # Open an interactive shell inside the container
 docker exec -it rekuiper /bin/sh
+
+# The CLI sends this as its management bearer token.
+export REKUIPER_TOKEN="$REKUIPER_UI_PASSWORD"
 
 # List existing streams
 bin/kuiper show streams
@@ -161,7 +168,7 @@ rekuiper serves an authoritative OpenAPI 3.0.3 specification at `/openapi.json`.
 Follow these steps to explore and test the engine using the interactive OpenAPI interface:
 
 #### Step 1: Open the OpenAPI Explorer
-Open the interface in your browser:
+Open the interface in your browser, then use **Authorize** with the management password configured at startup:
 ```text
 http://localhost:9081/api-docs
 ```

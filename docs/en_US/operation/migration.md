@@ -52,14 +52,14 @@ Replace the eKuiper daemon with `rekuiper`:
 docker stop ekuiper-instance && docker rm ekuiper-instance
 
 # Run rekuiper with identical port and volume mappings
+export REKUIPER_UI_PASSWORD='replace-with-a-unique-16-character-password'
 docker run -d \
   --name rekuiper-instance \
-  -p 9081:9081 \
-  -p 20498:20498 \
-  -p 20499:20499 \
+  -p 127.0.0.1:9081:9081 \
+  -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -v $(pwd)/data:/kuiper/data \
   -v $(pwd)/etc:/kuiper/etc \
-  indusstack/rekuiper:1.0.0-rc5
+  indusstack/rekuiper:2026.12
 ```
 
 ```bash [Native Systemd Service]
@@ -77,6 +77,7 @@ Import your configurations into the new `rekuiper` daemon:
 
 ```bash
 curl -X POST http://localhost:9081/data/import \
+  -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
   -H "Content-Type: application/json" \
   -d @ekuiper_export.json
 ```
@@ -85,7 +86,7 @@ curl -X POST http://localhost:9081/data/import \
 Inspect the operational state across all imported rules:
 
 ```bash
-curl -s http://localhost:9081/rules/status/all | jq .
+curl -s -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" http://localhost:9081/rules/status/all | jq .
 ```
 
 All rules automatically bootstrap their MQTT, file, or OPC-UA sources and resume streaming execution.
@@ -289,6 +290,7 @@ Before deprecating legacy streaming engines in production, execute this validati
    Run dry-run unit tests using the `/ruletest` API to verify numeric precision and window boundaries:
    ```bash
    curl -X POST http://localhost:9081/ruletest \
+     -H "Authorization: Bearer $REKUIPER_UI_PASSWORD" \
      -H "Content-Type: application/json" \
      -d '{"id": "parity_test", "sql": "SELECT avg(val) FROM stream", "mock_source": {"stream": [{"val": 10}, {"val": 20}]}}'
    ```

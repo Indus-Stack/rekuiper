@@ -4,12 +4,11 @@ on:
   push:
     tags:
       - 'v*'
-      - '[0-9]+.*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.0-rc5)'
-        required: false
+        description: 'Release tag (e.g. v2026.12)'
+        required: true
 
 permissions:
   contents: write
@@ -29,20 +28,39 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
-      - name: Verify Tag Resolves to Exact Tested Revision
+      - name: Verify release tag and package version
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
         shell: bash
         run: |
-          TARGET_REF="${{ inputs.tag || github.ref }}"
-          echo "Target reference: ${TARGET_REF}"
-          CURRENT_COMMIT=$(git rev-parse HEAD)
-          echo "Checked out commit: ${CURRENT_COMMIT}"
-          if [ -n "${{ inputs.tag }}" ]; then
-            TAG_COMMIT=$(git rev-parse -q --verify "refs/tags/${{ inputs.tag }}^{commit}" || git rev-parse -q --verify "${{ inputs.tag }}^{commit}" || true)
-            if [ -n "$TAG_COMMIT" ] && [ "$TAG_COMMIT" != "$CURRENT_COMMIT" ]; then
-              echo "Error: Checked out commit ($CURRENT_COMMIT) does not match requested tag commit ($TAG_COMMIT)!"
-              exit 1
-            fi
+          set -euo pipefail
+          RELEASE_TAG="${REQUESTED_TAG:-${GITHUB_REF_NAME}}"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ -z "$REQUESTED_TAG" ]; then
+            echo "A release workflow dispatch requires an existing tag."
+            exit 1
           fi
+          MANIFEST_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          EXPECTED_TAG="v${MANIFEST_VERSION}"
+          if [[ "$MANIFEST_VERSION" =~ ^[0-9]{4}\.[0-9]{1,2}\.0$ ]]; then
+            EXPECTED_TAG="v${MANIFEST_VERSION%.0}"
+          fi
+          if [ "$RELEASE_TAG" != "$EXPECTED_TAG" ]; then
+            echo "Release tag must match Cargo.toml version: $EXPECTED_TAG"
+            exit 1
+          fi
+          TAG_COMMIT=$(git rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}")
+          CURRENT_COMMIT=$(git rev-parse HEAD)
+          if [ "$TAG_COMMIT" != "$CURRENT_COMMIT" ]; then
+            echo "Checked out commit $CURRENT_COMMIT does not match $RELEASE_TAG at $TAG_COMMIT"
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          MAIN_COMMIT=$(git rev-parse FETCH_HEAD)
+          if ! git merge-base --is-ancestor "$CURRENT_COMMIT" "$MAIN_COMMIT"; then
+            echo "Release commit $CURRENT_COMMIT is not on main"
+            exit 1
+          fi
+          echo "Verified $RELEASE_TAG at $CURRENT_COMMIT"
 
       - name: Setup Rust toolchain
         uses: ./.github/actions/setup-rust
@@ -172,7 +190,7 @@ jobs:
 
   docker-release:
     name: Build & Publish Docker Image
-    needs: gate-checks
+    needs: publish-cargo
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -221,7 +239,7 @@ jobs:
 
   publish-cargo:
     name: Publish Packages to Crates.io
-    needs: gate-checks
+    needs: [gate-checks, build-release]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -238,8 +256,8 @@ jobs:
         shell: bash
         run: |
           if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "Notice: CARGO_REGISTRY_TOKEN secret is not set; skipping crates.io publish."
-            exit 0
+            echo "CARGO_REGISTRY_TOKEN secret is required for a stable release."
+            exit 1
           fi
 
           CRATES=(
