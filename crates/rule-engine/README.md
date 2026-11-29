@@ -48,7 +48,7 @@ You can also embed the streaming SQL processor and rule engine directly inside y
 
 ```toml
 [dependencies]
-rule-engine = "2026.12.0"
+rule-engine = "2026.12.1"
 ```
 
 ```rust
@@ -66,7 +66,7 @@ fn main() -> anyhow::Result<()> {
 Or depend exclusively on the lightweight SQL parsing & execution engine:
 ```toml
 [dependencies]
-rekuiper-sql = "2026.12.0"
+rekuiper-sql = "2026.12.1"
 ```
 
 ---

@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.1]
+
+### Security
+- Upgrade SQLx and bundled SQLite to SQLite 3.54.1, removing the crafted database/WAL memory exposure advisory from the shipped dependency graph.
+- Update `url` to 2.5.9 and Arrow/Parquet to 60.2.0 to address newly reported denial-of-service and encrypted Parquet bloom-filter advisories.
+- Replace direct Chrono and timezone use with Jiff. The standalone core and SQL consumer no longer resolves Chrono; connector transitive dependencies remain tracked.
+- Add dependency policy checks, daily advisory audits, release dependency inventories, and Docker SBOM attestations.
+
+### Changed
+- Upgrade Lapin, Wasmi, and Boa and retain the existing Kafka compression feature selection.
+
 ## [2026.12]
 
 ### Security

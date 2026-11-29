@@ -1,7 +1,7 @@
 # rekuiper Helm Chart
 A lightweight, high-performance edge streaming SQL engine for Kubernetes.
 
-![Version: 1.5.1](https://img.shields.io/badge/Version-1.5.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 2026.12](https://img.shields.io/badge/AppVersion-2026.12-informational?style=flat-square)
+![Version: 1.5.2](https://img.shields.io/badge/Version-1.5.2-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 2026.12.1](https://img.shields.io/badge/AppVersion-2026.12.1-informational?style=flat-square)
 
 ## Install the Chart
 
@@ -20,7 +20,7 @@ For an existing claim, verify the mounted SQLite database, its sibling `-wal` fi
 helm install rekuiper deploy/chart/rekuiper \
   --set management.existingSecret=rekuiper-management \
   --set image.repository=indusstack/rekuiper \
-  --set image.tag=2026.12
+  --set image.tag=2026.12.1
 ```
 
 ## Uninstall Chart

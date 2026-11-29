@@ -26,7 +26,7 @@ docker run -d \
   --name rekuiper \
   -p 127.0.0.1:9081:9081 \
   -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
-  indusstack/rekuiper:2026.12
+  indusstack/rekuiper:2026.12.1
 ```
 
 Verify that the server operates:
