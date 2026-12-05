@@ -9,7 +9,7 @@
   },
   "devDependencies": {
     "debug": "^4.4.3",
-    "mermaid": "^11.17.2",
+    "mermaid": "^12.3.0",
     "vitepress": "^1.6.3",
     "vitepress-plugin-mermaid": "^2.0.17"
   },
