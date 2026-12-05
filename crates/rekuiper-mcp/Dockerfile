@@ -1,4 +1,4 @@
-FROM alpine:3.20
+FROM alpine:3.24
 
 COPY rekuiper-mcp /usr/local/bin/rekuiper-mcp
 
