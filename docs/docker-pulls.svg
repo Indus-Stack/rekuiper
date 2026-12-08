@@ -16,7 +16,7 @@
 </defs>
 <rect width="800" height="320" class="bg" />
 <text x="65" y="36" class="title">Docker Pulls</text>
-<text x="760" y="36" text-anchor="end" class="stat-text">377 total</text>
+<text x="760" y="36" text-anchor="end" class="stat-text">445 total</text>
 <line x1="65" y1="265.0" x2="760" y2="265.0" class="grid" />
 <text x="55" y="269.0" text-anchor="end" class="axis-text">0</text>
 <line x1="65" y1="200.0" x2="760" y2="200.0" class="grid" />
@@ -27,105 +27,104 @@
 <text x="55" y="74.0" text-anchor="end" class="axis-text">6.0k</text>
 <line x1="65.0" y1="265" x2="65.0" y2="270" stroke="#30363d" stroke-width="1px" />
 <text x="65.0" y="285" text-anchor="middle" class="axis-text">Sep 09</text>
-<line x1="158.2" y1="265" x2="158.2" y2="270" stroke="#30363d" stroke-width="1px" />
-<text x="158.2" y="285" text-anchor="middle" class="axis-text">Sep 26</text>
-<line x1="251.5" y1="265" x2="251.5" y2="270" stroke="#30363d" stroke-width="1px" />
-<text x="251.5" y="285" text-anchor="middle" class="axis-text">Oct 07</text>
-<line x1="344.7" y1="265" x2="344.7" y2="270" stroke="#30363d" stroke-width="1px" />
-<text x="344.7" y="285" text-anchor="middle" class="axis-text">Oct 18</text>
-<line x1="437.9" y1="265" x2="437.9" y2="270" stroke="#30363d" stroke-width="1px" />
-<text x="437.9" y="285" text-anchor="middle" class="axis-text">Oct 29</text>
-<line x1="531.2" y1="265" x2="531.2" y2="270" stroke="#30363d" stroke-width="1px" />
-<text x="531.2" y="285" text-anchor="middle" class="axis-text">Nov 09</text>
-<line x1="624.4" y1="265" x2="624.4" y2="270" stroke="#30363d" stroke-width="1px" />
-<text x="624.4" y="285" text-anchor="middle" class="axis-text">Nov 21</text>
-<line x1="717.6" y1="265" x2="717.6" y2="270" stroke="#30363d" stroke-width="1px" />
-<text x="717.6" y="285" text-anchor="middle" class="axis-text">Dec 02</text>
+<line x1="165.5" y1="265" x2="165.5" y2="270" stroke="#30363d" stroke-width="1px" />
+<text x="165.5" y="285" text-anchor="middle" class="axis-text">Sep 27</text>
+<line x1="266.0" y1="265" x2="266.0" y2="270" stroke="#30363d" stroke-width="1px" />
+<text x="266.0" y="285" text-anchor="middle" class="axis-text">Oct 09</text>
+<line x1="366.4" y1="265" x2="366.4" y2="270" stroke="#30363d" stroke-width="1px" />
+<text x="366.4" y="285" text-anchor="middle" class="axis-text">Oct 21</text>
+<line x1="466.9" y1="265" x2="466.9" y2="270" stroke="#30363d" stroke-width="1px" />
+<text x="466.9" y="285" text-anchor="middle" class="axis-text">Nov 02</text>
+<line x1="567.4" y1="265" x2="567.4" y2="270" stroke="#30363d" stroke-width="1px" />
+<text x="567.4" y="285" text-anchor="middle" class="axis-text">Nov 14</text>
+<line x1="667.9" y1="265" x2="667.9" y2="270" stroke="#30363d" stroke-width="1px" />
+<text x="667.9" y="285" text-anchor="middle" class="axis-text">Nov 27</text>
 <line x1="760.0" y1="265" x2="760.0" y2="270" stroke="#30363d" stroke-width="1px" />
-<text x="760.0" y="285" text-anchor="middle" class="axis-text">Dec 07</text>
-<path d="M 65.0 248.4 L 73.5 227.9 L 82.0 203.6 L 90.4 191.9 L 98.9 174.7 L 107.4 167.2 L 115.9 159.7 L 124.3 153.0 L 132.8 153.0 L 141.3 153.0 L 149.8 152.8 L 158.2 149.5 L 166.7 149.4 L 175.2 149.4 L 183.7 149.4 L 192.1 149.3 L 200.6 149.3 L 209.1 121.5 L 217.6 106.1 L 226.0 96.5 L 234.5 93.5 L 243.0 93.4 L 251.5 93.2 L 259.9 93.2 L 268.4 90.6 L 276.9 90.5 L 285.4 90.4 L 293.8 89.5 L 302.3 86.8 L 310.8 86.6 L 319.3 81.9 L 327.7 79.6 L 336.2 261.8 L 344.7 261.8 L 353.2 261.6 L 361.6 261.6 L 370.1 261.6 L 378.6 261.6 L 387.1 261.6 L 395.5 261.6 L 404.0 261.4 L 412.5 261.4 L 421.0 261.2 L 429.5 261.2 L 437.9 259.7 L 446.4 259.7 L 454.9 259.6 L 463.4 259.6 L 471.8 259.6 L 480.3 259.6 L 488.8 259.5 L 497.3 259.4 L 505.7 259.2 L 514.2 259.1 L 522.7 259.1 L 531.2 259.1 L 539.6 259.1 L 548.1 259.1 L 556.6 259.0 L 565.1 259.0 L 573.5 259.0 L 582.0 259.0 L 590.5 259.0 L 599.0 258.9 L 607.4 258.7 L 615.9 258.7 L 624.4 258.6 L 632.9 258.6 L 641.3 258.6 L 649.8 258.6 L 658.3 258.6 L 666.8 258.5 L 675.2 258.4 L 683.7 258.3 L 692.2 258.3 L 700.7 253.7 L 709.1 253.7 L 717.6 253.7 L 726.1 253.7 L 734.6 253.6 L 743.0 253.6 L 751.5 253.4 L 760.0 252.7 L 760.0 265.0 L 65.0 265.0 Z" fill="url(#lineGrad)" />
-<path d="M 65.0 248.4 L 73.5 227.9 L 82.0 203.6 L 90.4 191.9 L 98.9 174.7 L 107.4 167.2 L 115.9 159.7 L 124.3 153.0 L 132.8 153.0 L 141.3 153.0 L 149.8 152.8 L 158.2 149.5 L 166.7 149.4 L 175.2 149.4 L 183.7 149.4 L 192.1 149.3 L 200.6 149.3 L 209.1 121.5 L 217.6 106.1 L 226.0 96.5 L 234.5 93.5 L 243.0 93.4 L 251.5 93.2 L 259.9 93.2 L 268.4 90.6 L 276.9 90.5 L 285.4 90.4 L 293.8 89.5 L 302.3 86.8 L 310.8 86.6 L 319.3 81.9 L 327.7 79.6 L 336.2 261.8 L 344.7 261.8 L 353.2 261.6 L 361.6 261.6 L 370.1 261.6 L 378.6 261.6 L 387.1 261.6 L 395.5 261.6 L 404.0 261.4 L 412.5 261.4 L 421.0 261.2 L 429.5 261.2 L 437.9 259.7 L 446.4 259.7 L 454.9 259.6 L 463.4 259.6 L 471.8 259.6 L 480.3 259.6 L 488.8 259.5 L 497.3 259.4 L 505.7 259.2 L 514.2 259.1 L 522.7 259.1 L 531.2 259.1 L 539.6 259.1 L 548.1 259.1 L 556.6 259.0 L 565.1 259.0 L 573.5 259.0 L 582.0 259.0 L 590.5 259.0 L 599.0 258.9 L 607.4 258.7 L 615.9 258.7 L 624.4 258.6 L 632.9 258.6 L 641.3 258.6 L 649.8 258.6 L 658.3 258.6 L 666.8 258.5 L 675.2 258.4 L 683.7 258.3 L 692.2 258.3 L 700.7 253.7 L 709.1 253.7 L 717.6 253.7 L 726.1 253.7 L 734.6 253.6 L 743.0 253.6 L 751.5 253.4 L 760.0 252.7" class="spark-line" />
+<text x="760.0" y="285" text-anchor="middle" class="axis-text">Dec 08</text>
+<path d="M 65.0 248.4 L 73.4 227.9 L 81.7 203.6 L 90.1 191.9 L 98.5 174.7 L 106.9 167.2 L 115.2 159.7 L 123.6 153.0 L 132.0 153.0 L 140.4 153.0 L 148.7 152.8 L 157.1 149.5 L 165.5 149.4 L 173.9 149.4 L 182.2 149.4 L 190.6 149.3 L 199.0 149.3 L 207.3 121.5 L 215.7 106.1 L 224.1 96.5 L 232.5 93.5 L 240.8 93.4 L 249.2 93.2 L 257.6 93.2 L 266.0 90.6 L 274.3 90.5 L 282.7 90.4 L 291.1 89.5 L 299.5 86.8 L 307.8 86.6 L 316.2 81.9 L 324.6 79.6 L 333.0 261.8 L 341.3 261.8 L 349.7 261.6 L 358.1 261.6 L 366.4 261.6 L 374.8 261.6 L 383.2 261.6 L 391.6 261.6 L 399.9 261.4 L 408.3 261.4 L 416.7 261.2 L 425.1 261.2 L 433.4 259.7 L 441.8 259.7 L 450.2 259.6 L 458.6 259.6 L 466.9 259.6 L 475.3 259.6 L 483.7 259.5 L 492.0 259.4 L 500.4 259.2 L 508.8 259.1 L 517.2 259.1 L 525.5 259.1 L 533.9 259.1 L 542.3 259.1 L 550.7 259.0 L 559.0 259.0 L 567.4 259.0 L 575.8 259.0 L 584.2 259.0 L 592.5 258.9 L 600.9 258.7 L 609.3 258.7 L 617.7 258.6 L 626.0 258.6 L 634.4 258.6 L 642.8 258.6 L 651.1 258.6 L 659.5 258.5 L 667.9 258.4 L 676.3 258.3 L 684.6 258.3 L 693.0 253.7 L 701.4 253.7 L 709.8 253.7 L 718.1 253.7 L 726.5 253.6 L 734.9 253.6 L 743.3 253.4 L 751.6 252.7 L 760.0 250.5 L 760.0 265.0 L 65.0 265.0 Z" fill="url(#lineGrad)" />
+<path d="M 65.0 248.4 L 73.4 227.9 L 81.7 203.6 L 90.1 191.9 L 98.5 174.7 L 106.9 167.2 L 115.2 159.7 L 123.6 153.0 L 132.0 153.0 L 140.4 153.0 L 148.7 152.8 L 157.1 149.5 L 165.5 149.4 L 173.9 149.4 L 182.2 149.4 L 190.6 149.3 L 199.0 149.3 L 207.3 121.5 L 215.7 106.1 L 224.1 96.5 L 232.5 93.5 L 240.8 93.4 L 249.2 93.2 L 257.6 93.2 L 266.0 90.6 L 274.3 90.5 L 282.7 90.4 L 291.1 89.5 L 299.5 86.8 L 307.8 86.6 L 316.2 81.9 L 324.6 79.6 L 333.0 261.8 L 341.3 261.8 L 349.7 261.6 L 358.1 261.6 L 366.4 261.6 L 374.8 261.6 L 383.2 261.6 L 391.6 261.6 L 399.9 261.4 L 408.3 261.4 L 416.7 261.2 L 425.1 261.2 L 433.4 259.7 L 441.8 259.7 L 450.2 259.6 L 458.6 259.6 L 466.9 259.6 L 475.3 259.6 L 483.7 259.5 L 492.0 259.4 L 500.4 259.2 L 508.8 259.1 L 517.2 259.1 L 525.5 259.1 L 533.9 259.1 L 542.3 259.1 L 550.7 259.0 L 559.0 259.0 L 567.4 259.0 L 575.8 259.0 L 584.2 259.0 L 592.5 258.9 L 600.9 258.7 L 609.3 258.7 L 617.7 258.6 L 626.0 258.6 L 634.4 258.6 L 642.8 258.6 L 651.1 258.6 L 659.5 258.5 L 667.9 258.4 L 676.3 258.3 L 684.6 258.3 L 693.0 253.7 L 701.4 253.7 L 709.8 253.7 L 718.1 253.7 L 726.5 253.6 L 734.9 253.6 L 743.3 253.4 L 751.6 252.7 L 760.0 250.5" class="spark-line" />
 <circle cx="65.0" cy="248.4" r="4" class="spark-point"><title>2026-09-09: 510 pulls</title></circle>
-<circle cx="73.5" cy="227.9" r="4" class="spark-point"><title>2026-09-10: 1,140 pulls</title></circle>
-<circle cx="82.0" cy="203.6" r="4" class="spark-point"><title>2026-09-12: 1,890 pulls</title></circle>
-<circle cx="90.4" cy="191.9" r="4" class="spark-point"><title>2026-09-13: 2,250 pulls</title></circle>
-<circle cx="98.9" cy="174.7" r="4" class="spark-point"><title>2026-09-16: 2,780 pulls</title></circle>
-<circle cx="107.4" cy="167.2" r="4" class="spark-point"><title>2026-09-19: 3,010 pulls</title></circle>
-<circle cx="115.9" cy="159.7" r="4" class="spark-point"><title>2026-09-21: 3,241 pulls</title></circle>
-<circle cx="124.3" cy="153.0" r="4" class="spark-point"><title>2026-09-22: 3,445 pulls</title></circle>
-<circle cx="132.8" cy="153.0" r="4" class="spark-point"><title>2026-09-23: 3,445 pulls</title></circle>
-<circle cx="141.3" cy="153.0" r="4" class="spark-point"><title>2026-09-24: 3,445 pulls</title></circle>
-<circle cx="149.8" cy="152.8" r="4" class="spark-point"><title>2026-09-25: 3,452 pulls</title></circle>
-<circle cx="158.2" cy="149.5" r="4" class="spark-point"><title>2026-09-26: 3,555 pulls</title></circle>
-<circle cx="166.7" cy="149.4" r="4" class="spark-point"><title>2026-09-27: 3,558 pulls</title></circle>
-<circle cx="175.2" cy="149.4" r="4" class="spark-point"><title>2026-09-28: 3,558 pulls</title></circle>
-<circle cx="183.7" cy="149.4" r="4" class="spark-point"><title>2026-09-29: 3,558 pulls</title></circle>
-<circle cx="192.1" cy="149.3" r="4" class="spark-point"><title>2026-09-30: 3,560 pulls</title></circle>
-<circle cx="200.6" cy="149.3" r="4" class="spark-point"><title>2026-10-01: 3,561 pulls</title></circle>
-<circle cx="209.1" cy="121.5" r="4" class="spark-point"><title>2026-10-02: 4,415 pulls</title></circle>
-<circle cx="217.6" cy="106.1" r="4" class="spark-point"><title>2026-10-03: 4,889 pulls</title></circle>
-<circle cx="226.0" cy="96.5" r="4" class="spark-point"><title>2026-10-04: 5,185 pulls</title></circle>
-<circle cx="234.5" cy="93.5" r="4" class="spark-point"><title>2026-10-05: 5,276 pulls</title></circle>
-<circle cx="243.0" cy="93.4" r="4" class="spark-point"><title>2026-10-06: 5,281 pulls</title></circle>
-<circle cx="251.5" cy="93.2" r="4" class="spark-point"><title>2026-10-07: 5,285 pulls</title></circle>
-<circle cx="259.9" cy="93.2" r="4" class="spark-point"><title>2026-10-08: 5,285 pulls</title></circle>
-<circle cx="268.4" cy="90.6" r="4" class="spark-point"><title>2026-10-09: 5,367 pulls</title></circle>
-<circle cx="276.9" cy="90.5" r="4" class="spark-point"><title>2026-10-10: 5,370 pulls</title></circle>
-<circle cx="285.4" cy="90.4" r="4" class="spark-point"><title>2026-10-11: 5,372 pulls</title></circle>
-<circle cx="293.8" cy="89.5" r="4" class="spark-point"><title>2026-10-12: 5,401 pulls</title></circle>
-<circle cx="302.3" cy="86.8" r="4" class="spark-point"><title>2026-10-13: 5,483 pulls</title></circle>
-<circle cx="310.8" cy="86.6" r="4" class="spark-point"><title>2026-10-14: 5,488 pulls</title></circle>
-<circle cx="319.3" cy="81.9" r="4" class="spark-point"><title>2026-10-15: 5,633 pulls</title></circle>
-<circle cx="327.7" cy="79.6" r="4" class="spark-point"><title>2026-10-16: 5,706 pulls</title></circle>
-<circle cx="336.2" cy="261.8" r="4" class="spark-point"><title>2026-10-17: 100 pulls</title></circle>
-<circle cx="344.7" cy="261.8" r="4" class="spark-point"><title>2026-10-18: 100 pulls</title></circle>
-<circle cx="353.2" cy="261.6" r="4" class="spark-point"><title>2026-10-19: 104 pulls</title></circle>
-<circle cx="361.6" cy="261.6" r="4" class="spark-point"><title>2026-10-20: 104 pulls</title></circle>
-<circle cx="370.1" cy="261.6" r="4" class="spark-point"><title>2026-10-21: 104 pulls</title></circle>
-<circle cx="378.6" cy="261.6" r="4" class="spark-point"><title>2026-10-22: 104 pulls</title></circle>
-<circle cx="387.1" cy="261.6" r="4" class="spark-point"><title>2026-10-23: 104 pulls</title></circle>
-<circle cx="395.5" cy="261.6" r="4" class="spark-point"><title>2026-10-24: 104 pulls</title></circle>
-<circle cx="404.0" cy="261.4" r="4" class="spark-point"><title>2026-10-25: 112 pulls</title></circle>
-<circle cx="412.5" cy="261.4" r="4" class="spark-point"><title>2026-10-26: 112 pulls</title></circle>
-<circle cx="421.0" cy="261.2" r="4" class="spark-point"><title>2026-10-27: 116 pulls</title></circle>
-<circle cx="429.5" cy="261.2" r="4" class="spark-point"><title>2026-10-28: 117 pulls</title></circle>
-<circle cx="437.9" cy="259.7" r="4" class="spark-point"><title>2026-10-29: 164 pulls</title></circle>
-<circle cx="446.4" cy="259.7" r="4" class="spark-point"><title>2026-10-30: 164 pulls</title></circle>
-<circle cx="454.9" cy="259.6" r="4" class="spark-point"><title>2026-10-31: 165 pulls</title></circle>
-<circle cx="463.4" cy="259.6" r="4" class="spark-point"><title>2026-11-01: 165 pulls</title></circle>
-<circle cx="471.8" cy="259.6" r="4" class="spark-point"><title>2026-11-02: 165 pulls</title></circle>
-<circle cx="480.3" cy="259.6" r="4" class="spark-point"><title>2026-11-03: 165 pulls</title></circle>
-<circle cx="488.8" cy="259.5" r="4" class="spark-point"><title>2026-11-04: 169 pulls</title></circle>
-<circle cx="497.3" cy="259.4" r="4" class="spark-point"><title>2026-11-05: 173 pulls</title></circle>
-<circle cx="505.7" cy="259.2" r="4" class="spark-point"><title>2026-11-06: 177 pulls</title></circle>
-<circle cx="514.2" cy="259.1" r="4" class="spark-point"><title>2026-11-07: 180 pulls</title></circle>
-<circle cx="522.7" cy="259.1" r="4" class="spark-point"><title>2026-11-08: 182 pulls</title></circle>
-<circle cx="531.2" cy="259.1" r="4" class="spark-point"><title>2026-11-09: 182 pulls</title></circle>
-<circle cx="539.6" cy="259.1" r="4" class="spark-point"><title>2026-11-10: 183 pulls</title></circle>
-<circle cx="548.1" cy="259.1" r="4" class="spark-point"><title>2026-11-11: 183 pulls</title></circle>
-<circle cx="556.6" cy="259.0" r="4" class="spark-point"><title>2026-11-12: 184 pulls</title></circle>
-<circle cx="565.1" cy="259.0" r="4" class="spark-point"><title>2026-11-13: 184 pulls</title></circle>
-<circle cx="573.5" cy="259.0" r="4" class="spark-point"><title>2026-11-14: 184 pulls</title></circle>
-<circle cx="582.0" cy="259.0" r="4" class="spark-point"><title>2026-11-15: 184 pulls</title></circle>
-<circle cx="590.5" cy="259.0" r="4" class="spark-point"><title>2026-11-17: 186 pulls</title></circle>
-<circle cx="599.0" cy="258.9" r="4" class="spark-point"><title>2026-11-18: 188 pulls</title></circle>
-<circle cx="607.4" cy="258.7" r="4" class="spark-point"><title>2026-11-19: 194 pulls</title></circle>
-<circle cx="615.9" cy="258.7" r="4" class="spark-point"><title>2026-11-20: 194 pulls</title></circle>
-<circle cx="624.4" cy="258.6" r="4" class="spark-point"><title>2026-11-21: 196 pulls</title></circle>
-<circle cx="632.9" cy="258.6" r="4" class="spark-point"><title>2026-11-22: 198 pulls</title></circle>
-<circle cx="641.3" cy="258.6" r="4" class="spark-point"><title>2026-11-23: 198 pulls</title></circle>
-<circle cx="649.8" cy="258.6" r="4" class="spark-point"><title>2026-11-24: 198 pulls</title></circle>
-<circle cx="658.3" cy="258.6" r="4" class="spark-point"><title>2026-11-25: 198 pulls</title></circle>
-<circle cx="666.8" cy="258.5" r="4" class="spark-point"><title>2026-11-26: 201 pulls</title></circle>
-<circle cx="675.2" cy="258.4" r="4" class="spark-point"><title>2026-11-27: 204 pulls</title></circle>
-<circle cx="683.7" cy="258.3" r="4" class="spark-point"><title>2026-11-28: 205 pulls</title></circle>
-<circle cx="692.2" cy="258.3" r="4" class="spark-point"><title>2026-11-29: 207 pulls</title></circle>
-<circle cx="700.7" cy="253.7" r="4" class="spark-point"><title>2026-11-30: 347 pulls</title></circle>
-<circle cx="709.1" cy="253.7" r="4" class="spark-point"><title>2026-12-01: 347 pulls</title></circle>
-<circle cx="717.6" cy="253.7" r="4" class="spark-point"><title>2026-12-02: 348 pulls</title></circle>
-<circle cx="726.1" cy="253.7" r="4" class="spark-point"><title>2026-12-03: 349 pulls</title></circle>
-<circle cx="734.6" cy="253.6" r="4" class="spark-point"><title>2026-12-04: 350 pulls</title></circle>
-<circle cx="743.0" cy="253.6" r="4" class="spark-point"><title>2026-12-05: 350 pulls</title></circle>
-<circle cx="751.5" cy="253.4" r="4" class="spark-point"><title>2026-12-06: 357 pulls</title></circle>
-<circle cx="760.0" cy="252.7" r="4" class="spark-point"><title>2026-12-07: 377 pulls</title></circle>
+<circle cx="73.4" cy="227.9" r="4" class="spark-point"><title>2026-09-10: 1,140 pulls</title></circle>
+<circle cx="81.7" cy="203.6" r="4" class="spark-point"><title>2026-09-12: 1,890 pulls</title></circle>
+<circle cx="90.1" cy="191.9" r="4" class="spark-point"><title>2026-09-13: 2,250 pulls</title></circle>
+<circle cx="98.5" cy="174.7" r="4" class="spark-point"><title>2026-09-16: 2,780 pulls</title></circle>
+<circle cx="106.9" cy="167.2" r="4" class="spark-point"><title>2026-09-19: 3,010 pulls</title></circle>
+<circle cx="115.2" cy="159.7" r="4" class="spark-point"><title>2026-09-21: 3,241 pulls</title></circle>
+<circle cx="123.6" cy="153.0" r="4" class="spark-point"><title>2026-09-22: 3,445 pulls</title></circle>
+<circle cx="132.0" cy="153.0" r="4" class="spark-point"><title>2026-09-23: 3,445 pulls</title></circle>
+<circle cx="140.4" cy="153.0" r="4" class="spark-point"><title>2026-09-24: 3,445 pulls</title></circle>
+<circle cx="148.7" cy="152.8" r="4" class="spark-point"><title>2026-09-25: 3,452 pulls</title></circle>
+<circle cx="157.1" cy="149.5" r="4" class="spark-point"><title>2026-09-26: 3,555 pulls</title></circle>
+<circle cx="165.5" cy="149.4" r="4" class="spark-point"><title>2026-09-27: 3,558 pulls</title></circle>
+<circle cx="173.9" cy="149.4" r="4" class="spark-point"><title>2026-09-28: 3,558 pulls</title></circle>
+<circle cx="182.2" cy="149.4" r="4" class="spark-point"><title>2026-09-29: 3,558 pulls</title></circle>
+<circle cx="190.6" cy="149.3" r="4" class="spark-point"><title>2026-09-30: 3,560 pulls</title></circle>
+<circle cx="199.0" cy="149.3" r="4" class="spark-point"><title>2026-10-01: 3,561 pulls</title></circle>
+<circle cx="207.3" cy="121.5" r="4" class="spark-point"><title>2026-10-02: 4,415 pulls</title></circle>
+<circle cx="215.7" cy="106.1" r="4" class="spark-point"><title>2026-10-03: 4,889 pulls</title></circle>
+<circle cx="224.1" cy="96.5" r="4" class="spark-point"><title>2026-10-04: 5,185 pulls</title></circle>
+<circle cx="232.5" cy="93.5" r="4" class="spark-point"><title>2026-10-05: 5,276 pulls</title></circle>
+<circle cx="240.8" cy="93.4" r="4" class="spark-point"><title>2026-10-06: 5,281 pulls</title></circle>
+<circle cx="249.2" cy="93.2" r="4" class="spark-point"><title>2026-10-07: 5,285 pulls</title></circle>
+<circle cx="257.6" cy="93.2" r="4" class="spark-point"><title>2026-10-08: 5,285 pulls</title></circle>
+<circle cx="266.0" cy="90.6" r="4" class="spark-point"><title>2026-10-09: 5,367 pulls</title></circle>
+<circle cx="274.3" cy="90.5" r="4" class="spark-point"><title>2026-10-10: 5,370 pulls</title></circle>
+<circle cx="282.7" cy="90.4" r="4" class="spark-point"><title>2026-10-11: 5,372 pulls</title></circle>
+<circle cx="291.1" cy="89.5" r="4" class="spark-point"><title>2026-10-12: 5,401 pulls</title></circle>
+<circle cx="299.5" cy="86.8" r="4" class="spark-point"><title>2026-10-13: 5,483 pulls</title></circle>
+<circle cx="307.8" cy="86.6" r="4" class="spark-point"><title>2026-10-14: 5,488 pulls</title></circle>
+<circle cx="316.2" cy="81.9" r="4" class="spark-point"><title>2026-10-15: 5,633 pulls</title></circle>
+<circle cx="324.6" cy="79.6" r="4" class="spark-point"><title>2026-10-16: 5,706 pulls</title></circle>
+<circle cx="333.0" cy="261.8" r="4" class="spark-point"><title>2026-10-17: 100 pulls</title></circle>
+<circle cx="341.3" cy="261.8" r="4" class="spark-point"><title>2026-10-18: 100 pulls</title></circle>
+<circle cx="349.7" cy="261.6" r="4" class="spark-point"><title>2026-10-19: 104 pulls</title></circle>
+<circle cx="358.1" cy="261.6" r="4" class="spark-point"><title>2026-10-20: 104 pulls</title></circle>
+<circle cx="366.4" cy="261.6" r="4" class="spark-point"><title>2026-10-21: 104 pulls</title></circle>
+<circle cx="374.8" cy="261.6" r="4" class="spark-point"><title>2026-10-22: 104 pulls</title></circle>
+<circle cx="383.2" cy="261.6" r="4" class="spark-point"><title>2026-10-23: 104 pulls</title></circle>
+<circle cx="391.6" cy="261.6" r="4" class="spark-point"><title>2026-10-24: 104 pulls</title></circle>
+<circle cx="399.9" cy="261.4" r="4" class="spark-point"><title>2026-10-25: 112 pulls</title></circle>
+<circle cx="408.3" cy="261.4" r="4" class="spark-point"><title>2026-10-26: 112 pulls</title></circle>
+<circle cx="416.7" cy="261.2" r="4" class="spark-point"><title>2026-10-27: 116 pulls</title></circle>
+<circle cx="425.1" cy="261.2" r="4" class="spark-point"><title>2026-10-28: 117 pulls</title></circle>
+<circle cx="433.4" cy="259.7" r="4" class="spark-point"><title>2026-10-29: 164 pulls</title></circle>
+<circle cx="441.8" cy="259.7" r="4" class="spark-point"><title>2026-10-30: 164 pulls</title></circle>
+<circle cx="450.2" cy="259.6" r="4" class="spark-point"><title>2026-10-31: 165 pulls</title></circle>
+<circle cx="458.6" cy="259.6" r="4" class="spark-point"><title>2026-11-01: 165 pulls</title></circle>
+<circle cx="466.9" cy="259.6" r="4" class="spark-point"><title>2026-11-02: 165 pulls</title></circle>
+<circle cx="475.3" cy="259.6" r="4" class="spark-point"><title>2026-11-03: 165 pulls</title></circle>
+<circle cx="483.7" cy="259.5" r="4" class="spark-point"><title>2026-11-04: 169 pulls</title></circle>
+<circle cx="492.0" cy="259.4" r="4" class="spark-point"><title>2026-11-05: 173 pulls</title></circle>
+<circle cx="500.4" cy="259.2" r="4" class="spark-point"><title>2026-11-06: 177 pulls</title></circle>
+<circle cx="508.8" cy="259.1" r="4" class="spark-point"><title>2026-11-07: 180 pulls</title></circle>
+<circle cx="517.2" cy="259.1" r="4" class="spark-point"><title>2026-11-08: 182 pulls</title></circle>
+<circle cx="525.5" cy="259.1" r="4" class="spark-point"><title>2026-11-09: 182 pulls</title></circle>
+<circle cx="533.9" cy="259.1" r="4" class="spark-point"><title>2026-11-10: 183 pulls</title></circle>
+<circle cx="542.3" cy="259.1" r="4" class="spark-point"><title>2026-11-11: 183 pulls</title></circle>
+<circle cx="550.7" cy="259.0" r="4" class="spark-point"><title>2026-11-12: 184 pulls</title></circle>
+<circle cx="559.0" cy="259.0" r="4" class="spark-point"><title>2026-11-13: 184 pulls</title></circle>
+<circle cx="567.4" cy="259.0" r="4" class="spark-point"><title>2026-11-14: 184 pulls</title></circle>
+<circle cx="575.8" cy="259.0" r="4" class="spark-point"><title>2026-11-15: 184 pulls</title></circle>
+<circle cx="584.2" cy="259.0" r="4" class="spark-point"><title>2026-11-17: 186 pulls</title></circle>
+<circle cx="592.5" cy="258.9" r="4" class="spark-point"><title>2026-11-18: 188 pulls</title></circle>
+<circle cx="600.9" cy="258.7" r="4" class="spark-point"><title>2026-11-19: 194 pulls</title></circle>
+<circle cx="609.3" cy="258.7" r="4" class="spark-point"><title>2026-11-20: 194 pulls</title></circle>
+<circle cx="617.7" cy="258.6" r="4" class="spark-point"><title>2026-11-21: 196 pulls</title></circle>
+<circle cx="626.0" cy="258.6" r="4" class="spark-point"><title>2026-11-22: 198 pulls</title></circle>
+<circle cx="634.4" cy="258.6" r="4" class="spark-point"><title>2026-11-23: 198 pulls</title></circle>
+<circle cx="642.8" cy="258.6" r="4" class="spark-point"><title>2026-11-24: 198 pulls</title></circle>
+<circle cx="651.1" cy="258.6" r="4" class="spark-point"><title>2026-11-25: 198 pulls</title></circle>
+<circle cx="659.5" cy="258.5" r="4" class="spark-point"><title>2026-11-26: 201 pulls</title></circle>
+<circle cx="667.9" cy="258.4" r="4" class="spark-point"><title>2026-11-27: 204 pulls</title></circle>
+<circle cx="676.3" cy="258.3" r="4" class="spark-point"><title>2026-11-28: 205 pulls</title></circle>
+<circle cx="684.6" cy="258.3" r="4" class="spark-point"><title>2026-11-29: 207 pulls</title></circle>
+<circle cx="693.0" cy="253.7" r="4" class="spark-point"><title>2026-11-30: 347 pulls</title></circle>
+<circle cx="701.4" cy="253.7" r="4" class="spark-point"><title>2026-12-01: 347 pulls</title></circle>
+<circle cx="709.8" cy="253.7" r="4" class="spark-point"><title>2026-12-02: 348 pulls</title></circle>
+<circle cx="718.1" cy="253.7" r="4" class="spark-point"><title>2026-12-03: 349 pulls</title></circle>
+<circle cx="726.5" cy="253.6" r="4" class="spark-point"><title>2026-12-04: 350 pulls</title></circle>
+<circle cx="734.9" cy="253.6" r="4" class="spark-point"><title>2026-12-05: 350 pulls</title></circle>
+<circle cx="743.3" cy="253.4" r="4" class="spark-point"><title>2026-12-06: 357 pulls</title></circle>
+<circle cx="751.6" cy="252.7" r="4" class="spark-point"><title>2026-12-07: 377 pulls</title></circle>
+<circle cx="760.0" cy="250.5" r="4" class="spark-point"><title>2026-12-08: 445 pulls</title></circle>
 </svg>
