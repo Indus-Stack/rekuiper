@@ -39,7 +39,7 @@ SELECT sum(b) FROM demo GROUP BY tumblingWindow(ss, 10), c HAVING avg(a) > 0;
                                                         {"op":"DataSourcePlan_4","info":"StreamName: demo, StreamFields:[ a, b, c ]"}
 ```
 
-![Standard aggregation plan](/diagrams/inc_plan_standard.svg)
+![Standard aggregation plan](../../public/diagrams/inc_plan_standard.svg)
 
 ### Operator Consolidation
 
@@ -49,7 +49,7 @@ As records arrive, the engine transfers them directly to `IncAggWindow`. Within 
 
 The runtime discards the original raw events. Subsequent `Having` and `Project` operators do not recalculate aggregates. They read the precalculated values directly.
 
-![Incremental aggregation plan](/diagrams/inc_plan_consolidated.svg)
+![Incremental aggregation plan](../../public/diagrams/inc_plan_consolidated.svg)
 
 When you enable incremental computing, rekuiper generates the following optimized query plan:
 
@@ -76,7 +76,7 @@ Consider a rule that calculates an event count within a window:
 }
 ```
 
-View the query plan through the [Explain API](../../api/restapi/rules.md#query-rule-plan):
+View the query plan through the [Explain API](../../api/restapi/rules.md#query-rule-execution-plan):
 
 ```txt
 {"op":"ProjectPlan_0","info":"Fields:[ Call:{ name:count, args:[*] } ]"}
@@ -171,4 +171,4 @@ Example rule configuration:
 }
 ```
 
-![Memory usage comparison between standard and incremental windowing](/diagrams/incremental_memory_comparison.svg)
+![Memory usage comparison between standard and incremental windowing](../../public/diagrams/incremental_memory_comparison.svg)

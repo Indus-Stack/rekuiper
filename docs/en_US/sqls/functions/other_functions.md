@@ -93,7 +93,7 @@ last_hit_count()
 
 Returns the number of times that the condition evaluated to true. Use this function to get the accumulated trigger count of a continuous rule. When you use this function in a `WHERE` clause, the function increments the count only when the condition is true.
 
-Do not use this function in an aggregate rule, except in the `WHEN` clause of a sliding window. To get the hit count in an aggregate rule, use [last_agg_hit_count](./aggregate_functions.md#last_agg_hit_count).
+Do not use this function in an aggregate rule, except in the `WHEN` clause of a sliding window. To get the hit count in an aggregate rule, use [last_agg_hit_count](./aggregate_functions.md#last-agg-hit-count).
 
 When used in a sliding window trigger condition, the function updates the count when the trigger condition evaluates to true, regardless of the rule outcome.
 
@@ -105,7 +105,7 @@ last_hit_time()
 
 Returns the int64 timestamp of the last event time that evaluated to true. Use this function to get the last trigger time of a continuous rule. When you use this function in a `WHERE` clause, the function updates the timestamp only when the condition is true.
 
-Do not use this function in an aggregate rule, except in the `WHEN` clause of a sliding window. To get the hit time in an aggregate rule, use [last_agg_hit_time](./aggregate_functions.md#last_agg_hit_time).
+Do not use this function in an aggregate rule, except in the `WHEN` clause of a sliding window. To get the hit time in an aggregate rule, use [last_agg_hit_time](./aggregate_functions.md#last-agg-hit-time).
 
 When used in a sliding window trigger condition, the function updates the timestamp when the trigger condition evaluates to true, regardless of the rule outcome.
 
@@ -133,7 +133,7 @@ get_keyed_state(key, dataType, defaultValue)
 
 Returns the value for the specified key from the state database. The first parameter specifies the key. The second parameter specifies the data type of the value (`bigint`, `float`, `string`, `boolean`, or `datetime`). The third parameter specifies the default value if the key does not exist.
 
-The default database is SQLite. Configure an alternative database in [external-state](../../configuration/global_configurations.md#external-state).
+The default database is SQLite.
 
 ## DELAY
 

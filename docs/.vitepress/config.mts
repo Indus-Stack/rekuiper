@@ -38,11 +38,16 @@ export default withMermaid(
   srcDir: './en_US',
   outDir: './.vitepress/dist',
   cleanUrls: false,
-  ignoreDeadLinks: true,
   sitemap: {
     hostname: 'https://rekuiper.indramqtt.com'
   },
   markdown: {
+    // GitHub resolves these links against the source tree. VitePress serves
+    // the same files from the site root when it copies the public directory.
+    config(md) {
+      const normalize = md.normalizeLink.bind(md);
+      md.normalizeLink = (url) => normalize(url.replace(/^(?:\.\.?\/)+public\//, '/'));
+    },
     theme: {
       light: 'github-dark',
       dark: 'github-dark'
@@ -117,9 +122,8 @@ export default withMermaid(
       {
         text: 'Compare',
         items: [
-          { text: 'rekuiper vs. Go eKuiper', link: '/compare/rekuiper-vs-ekuiper' },
-          { text: 'rekuiper vs. Node-RED / Vector', link: '/compare/rekuiper-vs-nodered-vector' },
-          { text: 'MQTT Rule Engine Landscape', link: '/mqtt-rule-engine#2-architectural-comparison-matrix' },
+          { text: 'December engine comparisons', link: '/benchmarks/overview#compare-engines' },
+          { text: 'MQTT Rule Engine Landscape', link: '/mqtt-rule-engine#_2-architectural-comparison-matrix' },
           { text: 'Migration & Modernization Guide', link: '/operation/migration' }
         ]
       },

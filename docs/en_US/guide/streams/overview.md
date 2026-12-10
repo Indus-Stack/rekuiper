@@ -52,13 +52,13 @@ Configure stream properties in the `WITH` clause:
 | Property Name | Optional | Description |
 |---|---|---|
 | `DATASOURCE` | False | Specifies the source topic or path. For MQTT sources, specify the MQTT topic name. |
-| `FORMAT` | True | Data serialization format: `"JSON"`, `"PROTOBUF"`, or `"BINARY"`. Default is `"JSON"`. Refer to [Binary Stream](#binary-stream). |
+| `FORMAT` | True | Data serialization format: `"JSON"`, `"PROTOBUF"`, or `"BINARY"`. Default is `"JSON"`. Refer to [Binary Stream](#binary-streams). |
 | `SCHEMAID` | True | Schema identifier for decoding events. Required when `FORMAT` is `"PROTOBUF"`. |
 | `DELIMITER` | True | Delimiter character when using delimited formats. Default is a comma (`,`). |
 | `KEY` | True | Reserved identifier for stream partitioning. |
 | `TYPE` | True | Source connector type. Default is `"mqtt"`. |
 | `StrictValidation` | True | Controls schema validation for incoming records. Refer to [Strict Validation](#strict-validation). |
-| `CONF_KEY` | True | Specifies the configuration section in the source YAML file. Refer to [CONF_KEY Configuration](#conf_key-configuration). |
+| `CONF_KEY` | True | Specifies the configuration section in the source YAML file. Refer to [CONF_KEY Configuration](#conf-key-configuration). |
 | `EXTRA` | True | JSON string that overrides source configuration properties. Refer to [EXTRA Configuration](#extra-configuration). |
 | `SHARED` | True | Specifies whether rules share a single source instance. Default is `false`. |
 | `TIMESTAMP` | True | Specifies the field containing event timestamps. When defined, rules execute in event-time mode. Otherwise, rules run in processing-time mode. Refer to [Time in Stream Processing](../../concepts/streaming/time.md). |

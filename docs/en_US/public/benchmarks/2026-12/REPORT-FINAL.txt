@@ -1,0 +1,356 @@
+# MQTT rule-engine benchmark, December 2026: final report
+
+Run: 8 December 2026, 00:45 to 08:43 UTC, AWS us-east-1; split-broker rerun
+09:05 to 10:28 UTC. Report updated 10:45 UTC.
+This report replaces the interim report `REPORT-rekuiper-vs-vector.md`, which
+had wrong Vector numbers (A15) and no resource data (A11).
+
+Nine tools, one MQTT broker, the same hardware for all, six workloads, a fixed
+pass rule, every anomaly rechecked. All raw data, scripts and logs are in this
+folder; section 12 explains how to reproduce every number.
+
+## 1. Results in one page
+
+### 1.1 Highest sustainable rate (msg/s, 30 s steps, 2 vCPU engine)
+
+| Tool | W1 200 B | W1 1 KB | W2 filter | W3 transform | W4 window | W5 QoS 1 | Limit |
+|---|---|---|---|---|---|---|---|
+| **reKuiper 2026.12.1** | **104k to 120k** | **96k** | **224k** | **112k to 120k** | **≥ 256k** | 96k to 112k | **broker** |
+| Arroyo 0.16.0 | **120k** | 80k | 192k | 104k | 240k | 96k | **broker** |
+| Vector 0.63.0 | 88k (hold fails) | 64k | 120k | 96k | 144k (hold fails) | **112k** | engine CPU |
+| Telegraf 1.40.4 | 52k | 40k | 88k | 48k | 112k (hold fails) | 22k | engine CPU |
+| eKuiper 2.4.5 | 40k to 48k | 30k | 64k to 88k | 36k to 44k | 1k (A23) | 26k to 28k | engine CPU |
+| Redpanda Connect 4.121.0 | 36k | 28k | 56k | 32k | 48k (hold fails) | 36k | engine CPU |
+| Node-RED 5.0.10 | 32k | 22k | 44k | 30k | 80k (hold fails) | 32k | one JS thread |
+| RisingWave 3.1.2 | none | none | none | none | none | none | loses messages at every rate (A24) |
+| Apache NiFi 2.13.0 | none | none | none | none | N/A | none | p99 about 1 s at every rate (A25) |
+
+"Limit" is from CPU data during the 120 s hold: **broker** means Mosquitto
+used 81 to 90 % of its single core while the engine had free CPU, so the real
+engine limit is higher than the number shown (A16). Ranges are stack A and
+stack B, or main run and clean rerun. "Hold fails" means the tool did not
+sustain 90 % of its 30 s top rate for 120 s. The table is the single-broker
+run; section 1.2 gives reKuiper and Arroyo with the broker cap relieved.
+
+### 1.2 Split-broker rerun for the two broker-limited tools (10:28 UTC)
+
+Input and output on separate Mosquitto nodes (each c7i.large), so the two
+broker hops no longer share one core. Only the cases where the broker was the
+limit and the split removes it (W1, W3, W5; W2 and W4 load almost only the
+input broker, so they were not rerun).
+
+| Case | reKuiper single → split | Arroyo single → split | reKuiper limit (split) | Arroyo limit (split) |
+|---|---|---|---|---|
+| W1 200 B | 112k-120k → **166,250** | 120k → **222,656** | own CPU (124 % of 2 cores) | input broker (88 %) |
+| W1 1 KB | 96k → **135,000** | 80k → **156,250** | input broker (87 %) | input broker (72 %, engine 80 %) |
+| W3 transform | 112k-120k → **199,218** | 104k → **215,820** | own CPU (132 %) | input broker (82 %) |
+| W5 QoS 1 | 112k → 112,000 | 96k → 114,000 | input broker (83 %) | input broker (85 %) |
+
+Hold at 90 % passed for every case, both tools. p99 at the hold: reKuiper
+13.8 to 29.7 ms; Arroyo 54.5 to 71.2 ms. CPU per 10,000 msg/s at the hold:
+reKuiper 4.1 to 12.4 %, Arroyo 2.3 to 5.7 %.
+
+### 1.3 What this means
+
+1. **Arroyo has the highest throughput** on W1 and W3 once the broker cap is
+   relieved (+8 to +34 % over reKuiper), uses 1.8 to 2.6 times less CPU per
+   message, and is still limited by the input broker, so its own limit is
+   higher. On W5 (QoS 1) the two are equal, and both are limited by the input
+   broker (83 to 85 %; QoS 1 adds acknowledgements on the input side). The
+   same is true for Vector's W5 (broker 87 %), so the W5 tie in section 8.1 is
+   a tie of lower bounds.
+2. **reKuiper has the lowest latency of the fast tools** (p99 3 to 30 ms
+   against a 52 to 71 ms floor for Arroyo, which batches) and far better
+   recovery (engine restart: 0.24 % lost against 33.8 %; broker outage:
+   9 to 11 % against 67 %).
+3. **reKuiper does not use the whole machine:** it levels at about 1.25 to
+   1.5 of 2 cores (here and in the rule-count test). Multi-core scaling is the
+   clearest throughput gain available to reKuiper.
+4. **reKuiper against Vector** (Vector is CPU-limited, so these gaps are real
+   lower bounds for reKuiper): reKuiper is ahead on W1 1 KB (+50 %), W1 200 B
+   (+18 to +36 %, and Vector fails its hold), W2 (+87 %), W3 (+17 to +25 %)
+   and W4 (≥ +78 %, Vector fails its hold). W5 (QoS 1) is a tie on stack A
+   (112,000 each). reKuiper uses 2.6 to 3.8 times less CPU per message.
+5. **reKuiper against eKuiper** (same SQL, same API): reKuiper is 2.2 to 4
+   times faster on W1, W2, W3 and W5, has lower latency and supports 2,000 rules
+   where eKuiper fails at 125.
+6. **Defect found in reKuiper:** after a 10 s broker outage the reKuiper MQTT
+   source loses 9 to 11 % of messages; the test itself loses 0.01 %
+   (filed as Indus-Stack/rekuiper#92).
+
+## 2. Changes since the interim report
+
+| Item | Interim report | Final |
+|---|---|---|
+| Vector numbers | First run: sink at QoS 1 by mistake (field `qos` ignored) | Rerun with `quality_of_service` set and checked on the wire (A15) |
+| Vector W3 | 24,000, "reKuiper 5 times faster" | 96,000; the 24,000 came from the QoS mistake (A21) |
+| Vector W5 "win" | Vector 120,000 vs reKuiper 112,000 | Tie at 112,000 with correct QoS |
+| reKuiper W5 stack A step at 120,000 | Called carry-over from a failed step | Wrong; it ran after two clean passes (A13) |
+| Resource data | Missing | Recorded for all tools after 02:50; reKuiper rerun at fixed rates (R3) |
+| Broker limit | Suspected | Confirmed by broker CPU (A16) |
+| QoS 1 "loss" of reKuiper at 128,000 | Open | Late delivery, not loss: 100 % delivered with a 60 s grace (A8) |
+
+## 3. Method
+
+Practice of public broker and stream benchmarks (for example the
+OpenMessaging Benchmark): same hardware for all tools, open-loop load, a
+calibrated load generator, a pass rule fixed before the run, every step kept,
+every irregular result recorded and rechecked.
+
+**Pass rule for one 30 s step** (`harness/judge.py`):
+
+1. The generator reached at least 97 % of the offered rate with no send-queue
+   overflow (the generator is not the limit).
+2. Loss at most 0.01 % (QoS 0) or 0 (QoS 1), counted per message by sequence
+   number after a drain of 6 s (W4: 15 s).
+3. p99 end-to-end latency at most 100 ms (W1, W2, W3, W5).
+4. W4: total window count and exact window sum within 0.01 %; window delay is
+   recorded, not a pass condition.
+5. No message with wrong content.
+
+**Per tool and case** (`harness/run_tool.sh`): start the tool; time to rule
+deployed and to first result; 60 s idle; rate search (doubling, then halving
+after a fail, then 3 bisection steps; from 02:28 the tool restarts after every
+failed step, M13); 120 s hold at 90 % of the top rate; 45 s latency points at
+25, 50 and 75 %; 60 s idle after load. W1 200 B also: broker stopped for 10 s
+and engine restarted, each at 50 % load for 60 s.
+
+**Resources**: every second on engine and broker: pidstat (per process CPU,
+memory, context switches), mpstat (per core), sar (network), docker stats
+(per container CPU and memory). Container CPU is in % of one core; 200 % is
+both cores of the engine.
+
+## 4. Architecture
+
+```
+                 AWS us-east-1a, one subnet, private network
+ +------------------+      +-------------------+      +--------------------+
+ | LOAD  c7i.large  |      | BROKER c7i.large  |      | ENGINE m7i.large   |
+ |  rebench (Rust)  | ---> | Mosquitto 2.0.22  | ---> | tool under test    |
+ |  sender +        |      | (same for all     | <--- | (Docker, host net) |
+ |  receiver +      | <--- |  tools)           |      |                    |
+ |  verifier        |      +-------------------+      +--------------------+
+ +------------------+   bench/in/<dev>  ->  engine  ->  bench/out
+```
+
+Sender and receiver are one process on one host, so latency uses one clock.
+Two identical stacks (A and B) ran in parallel in the same zone. A second
+load node (c7i.large) was added for the two-generator recheck (R6).
+
+## 5. Environment
+
+| Item | Value |
+|---|---|
+| Engine node | m7i.large, 2 vCPU Intel Xeon Platinum 8488C, 7.6 GiB |
+| Broker and load nodes | c7i.large, 2 vCPU Intel Xeon Platinum 8488C, 3.7 GiB |
+| OS | Ubuntu 24.04 (`ami-0f3cf53976cd62294`), kernel 7.0.0-1021-aws, Docker 29.1.3, all containers `--network host` |
+| Broker | `eclipse-mosquitto:2.0.22`, anonymous, `max_queued_messages 1000000`, `max_inflight_messages 1000`, no persistence (rule-count test: `max_queued_messages 10000`, A20) |
+| Generator | `rebench` (Rust 1.100, rumqttc 0.24, hdrhistogram 7), 4 sender connections, 1 receiver connection |
+
+| Tool | Image | Tuning (all other settings default) |
+|---|---|---|
+| reKuiper | `indusstack/rekuiper:2026.12.1` | REST on 127.0.0.1; typed stream; broker set by source conf key |
+| eKuiper | `lfedge/ekuiper:2.4.5` | same as reKuiper |
+| Vector | `timberio/vector:0.63.0-debian` | sink `quality_of_service` set per case |
+| Telegraf | `telegraf:1.40.4` | `flush_interval 10ms`, `flush_jitter 0s`, `metric_batch_size 5000` (M4) |
+| Redpanda Connect | `docker.redpanda.com/redpandadata/connect:4.121.0` | output `max_in_flight 1024` |
+| Node-RED | `nodered/node-red:5.0.10` | W4 window written as a function node |
+| Arroyo | `ghcr.io/arroyosystems/arroyo:0.16.0` | `source-batch-linger 1ms` (M5) |
+| RisingWave | `risingwavelabs/risingwave:v3.1.2` (single node) | W4 with event-time watermark and `EMIT ON WINDOW CLOSE` |
+| NiFi | `apache/nifi:2.13.0` | heap 3 GB; ConsumeMQTT and PublishMQTT, EvaluateJsonPath and RouteOnAttribute (W2), JSLTTransformJSON (W3) |
+
+Exact configurations: `harness/tool.sh` (per tool and workload) and
+`harness/nifi_flow.py`.
+
+## 6. Workloads
+
+Message: JSON `{"dev":D,"seq":S,"ts":<send time ns>,"temp":T,"pad":"..."}` on
+`bench/in/<dev>`; `temp` hundredths = `(D*7919 + S*104729) mod 10000`, so the
+verifier knows every expected value. 1,000 devices (W4: 10,000).
+
+| ID | Rule | Checked |
+|---|---|---|
+| W1 | pass-through, 200 B and 1 KB | every message |
+| W2 | `temp > 90` (10 % pass) | exact set |
+| W3 | `dev, seq, ts, tf = temp*1.8+32` | value of `tf` |
+| W4 | per device 1 s tumbling window: `count`, `sum(temp)`, `max(ts)` | count total and exact sum; window delay = receive time − `max(ts)` |
+| W5 | W2 with QoS 1 in and out | no loss |
+| R | N rules, rule i = `WHERE dev = i`, 10,000 msg/s over N devices | every message once |
+
+## 7. Calibration (no engine: sender → broker → receiver)
+
+| Rate | Stack A p99 | Stack B p99 (first run) | Stack B repeats (3×) |
+|---|---|---|---|
+| 20,000 | 9.9 ms | 9.6 ms | |
+| 80,000 | 3.0 ms | 2.7 ms | |
+| 160,000 | 3.1 ms | 2.8 ms | 3.0 ms all 3 |
+| 240,000 | 4.6 ms | 42.7 ms | FAIL all 3: p99 1.0 to 1.3 s, no loss |
+
+One broker hop carries about 160,000 to 240,000 msg/s. An engine adds a second
+hop (W1, W3: 2 broker deliveries per input; W2, W4: about 1.1).
+
+## 8. Detailed results
+
+### 8.1 reKuiper against Vector (stack A, valid runs)
+
+| Case | reKuiper top / hold p99 | Vector top / hold p99 | reKuiper CPU per 10k msg/s | Vector CPU per 10k msg/s |
+|---|---|---|---|---|
+| W1 1 KB | 96,000 / 4.0 ms | 64,000 / 13.6 ms | 9.5 % | 26.9 % |
+| W1 200 B | 112,000 to 120,000 / 5.4 to 15.3 ms | 88,000 / hold FAILS (5.9 % lost) | — | 19.6 % |
+| W2 | 224,000 / 5.7 ms | 120,000 / 11.8 ms | 2.7 % | 9.5 % |
+| W3 | 112,000 to 120,000 / 6.0 ms | 96,000 / 20.2 ms | 7.1 % | 19.8 % |
+| W4 | ≥ 256,000 / window delay 0.22 to 0.26 s | 144,000 / hold FAILS (9.3 % lost, delay 9.2 s) | 3.5 % | 13.2 % (failed hold) |
+| W5 | 112,000 / 3.5 to 9.1 ms | 112,000 / 12.8 ms | 4.3 % | 11.1 % |
+| Memory during hold | 11 to 43 MiB | 40 to 82 MiB | | |
+| Broker outage 10 s | 9.1 to 10.6 % lost | 0.007 % lost | | |
+| Engine restart | 0.23 to 0.25 % lost | 0.42 % lost | | |
+| Rules at 10,000 msg/s | 2,000 | 218 | | |
+| Startup, first result | 10.1 s | 7.1 s | | |
+
+CPU per 10k msg/s = engine container CPU during the 120 s hold ÷ (hold rate /
+10,000); reKuiper from the fixed-rate rerun R3, Vector from R7.
+
+### 8.2 CPU and memory at the 120 s hold (all monitored tools)
+
+| Tool (case W1 200 B unless noted) | Hold rate | Engine CPU | Engine memory | Broker CPU | CPU per 10k msg/s |
+|---|---|---|---|---|---|
+| reKuiper (W3, R3) | 108,000 | 77 % | 12 MiB | 82 % | 7.1 % |
+| reKuiper (W1 1 KB, R3) | 86,400 | 82 % | 16 MiB | 82 % | 9.5 % |
+| Arroyo | 108,000 | 33 % | 47 MiB | 83 % | 3.1 % |
+| Vector (R7) | 79,200 (hold failed) | 155 % | 48 MiB | 64 % | 19.6 % |
+| Telegraf | 46,800 | 144 % | 102 MiB | 45 % | 30.8 % |
+| eKuiper (stack A) | 36,000 | 166 % | 16 MiB | 38 % | 46.1 % |
+| Redpanda Connect | 32,400 | 165 % | 86 MiB | 33 % | 50.9 % |
+| Node-RED | 28,800 | 65 % | 328 MiB | 26 % | 22.6 % |
+
+Idle memory: reKuiper 12 MiB, eKuiper 13 MiB, Vector 35 to 41 MiB, Telegraf
+40 MiB, Arroyo 149 MiB, Node-RED 164 MiB, Redpanda Connect 226 MiB,
+RisingWave 306 MiB, NiFi 852 MiB.
+
+Node-RED uses about one core (single JavaScript thread). Redpanda Connect W4
+used 1,026 MiB in its (failed) hold.
+
+### 8.3 Latency (p99 at 25 / 50 / 75 % of each tool's own top rate, W1 200 B)
+
+| Tool | p99 |
+|---|---|
+| reKuiper | 9.4 / 5.8 / 5.2 ms |
+| Vector (R7) | 2,783 / 7.2 / 11.9 ms (25 % point failed, see tables) |
+| eKuiper | 21.4 / 13.0 / 13.9 ms |
+| Telegraf | 25.0 / 25.2 / 34.1 ms |
+| Redpanda Connect | 24.8 / 18.1 / 20.3 ms |
+| Node-RED | 35.4 / 17.8 / 20.1 ms |
+| Arroyo | 56.3 / 55.5 / 56.6 ms |
+
+W4 window delay p99 at 50 %: reKuiper 0.46 s, Vector 0.52 s, Arroyo 2.5 s,
+Node-RED 0.57 s, Telegraf 0.49 s, Redpanda Connect 0.92 s, eKuiper 1.0 s (at
+1,000 msg/s).
+
+### 8.4 Recovery and startup
+
+| Tool | Broker down 10 s: lost | Engine restart: lost | Deployed / first result |
+|---|---|---|---|
+| No engine (baseline) | 0.008 to 0.030 % | — | — |
+| Vector | 0.007 % | 0.42 % | 3.5 / 7.1 s |
+| Redpanda Connect | 6.99 % | 0.60 % | 3.4 / 7.0 s |
+| reKuiper | 9.1 to 10.6 % | 0.23 to 0.25 % | 6.5 / 10.1 s |
+| eKuiper | 25.0 % | 1.10 % | 6.5 / 10.1 s |
+| Telegraf | 25.0 % | 0.29 % | 3.4 / 7.0 s |
+| Node-RED | 25.0 % | 1.48 % | 3.4 / 7.0 s |
+| Arroyo | 66.9 % | 33.8 % | 5.0 / 8.6 s |
+| RisingWave | — | — | 9.5 / 17.1 s |
+| NiFi | — | — | 30.6 / 34.5 s |
+
+"Deployed" includes a fixed 3 s pause at the end of the start script and, for
+the Kuiper tools, REST readiness polling in 1 s steps (A18). It compares
+setup procedures, not binary start time.
+
+### 8.5 Rule count (10,000 msg/s, rule i forwards device i)
+
+| Tool | Highest passing N | Notes |
+|---|---|---|
+| reKuiper | **2,000** (fails at 2,500 on latency, 2,500 rules: p99 151 ms) | Same with `SHARED="true"`. CPU levels at about 125 % of 2 cores: rule matching runs mostly on one thread. 2,000 rules: 183 MiB, deployed in 4.5 s |
+| Vector | 218 (fails at 250) | One route plus one MQTT sink per rule; CPU 171 % at 218 |
+| eKuiper | below 125 | CPU 195 % at 125 rules, both default and `SHARED="true"` |
+| Others | N/A | A rule is a separate job or flow; 1,000 of them is not a fair test |
+
+## 9. Rechecks of every anomaly
+
+| ID | Question | Recheck | Result |
+|---|---|---|---|
+| A1 | Stack B broker slower at 240,000? | 3 repeats | Yes: fails all 3 at 240,000 (p99 1.0 to 1.3 s), passes 160,000 |
+| A2, A13 | reKuiper W1 and W5 spread | Clean rerun R2 | W1 200 B 120,000 (hold p99 15 ms); W5 112,000; A13 text corrected |
+| A3 | reKuiper outage loss: test or engine? | No-engine baseline, both stacks | Test loses 0.008 to 0.030 %; reKuiper's 9 to 11 % is its own. Bug report drafted |
+| A4, A5, A26 | Generator limit on W2 and W4 | Two load nodes (R6) | reKuiper W4 ≥ 256,000; above about 256,000 the broker cannot take the input. Vector W2 and W4 stay at 128,000 (engine CPU) |
+| A6 | reKuiper restart loss | Repeat (R2) | 0.25 % again |
+| A8 | reKuiper QoS 1 "loss" at 128,000 | 60 s grace (R4) | 100 % delivered; it was late, not lost |
+| A9, A21 | Vector W3 collapse | Clean restarts; corrected QoS; in-place VRL | 96,000 (original VRL) and 88,000 (in-place) with correct QoS; the 24,000 was the QoS mistake |
+| A10, A12 | Vector W4 | Corrected rerun R7 | 144,000 top, hold at 129,600 fails again (9.3 % lost) |
+| A11 | No resource data | Monitors fixed and verified; fixed-rate rerun R3 | Data for all tools after 02:50 and for reKuiper at fixed rates |
+| A15 | Vector QoS | Broker log on a fresh broker | Corrected config publishes q0 (W1 to W4) and q1 (W5); Vector source always subscribes at QoS 1 (fixed in Vector) |
+| A16 | Broker as limit | Broker CPU during holds | Confirmed for reKuiper and Arroyo |
+| A17 | 40 ms latency steps | Calibration with `set_tcp_nodelay true` | No change (9.6 ms vs 9.9 ms at 20,000); cause not on the broker side; open |
+| A20 | Broker killed in rule test | Rerun with smaller queues and high file limit | Valid results in 8.5 |
+| A22 | eKuiper many rules | `SHARED="true"` | No change; below 125 |
+| A23 | eKuiper W4 at 1,000 | Not rechecked | Likely default `bufferLength 1024` in the sink; a tuning question |
+| A24, A25 | RisingWave loss, NiFi latency | Low rates in the search | Real at 250 msg/s and up |
+
+Full log with times: `ANOMALIES.md`.
+
+## 10. Errors I made during the run (all corrected in this report)
+
+1. Vector sink QoS field wrong (`qos`); Vector numbers before 06:00 are void.
+2. Resource monitors killed themselves for the first two hours (A11).
+3. Search steps after a failed step could carry a backlog until 02:28 (M13).
+4. The broker ran out of memory in the first rule-count test (A20).
+5. Chat statements later found wrong: "reKuiper never loses under overload"
+   (A14), "W3 5 times faster" and "the VRL form caused it" (A21), A13 text.
+
+## 11. Limits and next steps
+
+- **Broker ceiling.** The split-broker rerun (section 1.2) removed the
+  output-side limit for W1, W3 and W5. Arroyo is still limited by the input
+  broker, and W2, W4 and W5 are input-broker-limited for every fast tool. A
+  multi-thread broker, or several input brokers with the topics divided
+  between them, is needed to measure Arroyo's own limit and the W2, W4 and
+  W5 limits.
+- In the split rerun the broker-outage test overflowed the generator queue at
+  the higher rates (A27); outage results from the main run are the valid
+  ones.
+- 2 vCPU engines only. Results on bigger machines can differ, mainly for
+  multi-thread engines (Vector, Redpanda Connect, Arroyo).
+- reKuiper on two stacks; other tools on one stack (single run).
+- Telegraf and Arroyo had one latency setting tuned (M4, M5); eKuiper W4 not
+  tuned (A23).
+- A17 (latency steps at multiples of about 40 ms) is open.
+
+## 12. Reproduction
+
+1. Three instances as in section 5 in one subnet; `harness/user-data-stack.sh`
+   installs Docker, sysstat and Python.
+2. Broker node: `harness/broker.sh`. Engine node: pull the images in section 5.
+3. Build `harness/rebench` (`cargo build --release`), copy to the load node as
+   `/opt/bench/rebench`; copy `harness/*.sh` and `*.py` to `/opt/bench` on all
+   nodes; on the load node write `/opt/bench/env` with `LOAD=`, `BROKER=`,
+   `ENGINE=` (private IPs) and give it SSH access to the others.
+4. `bash /opt/bench/run_stack.sh A rekuiper vector ...` runs calibration and
+   all cases; `harness/rules_test.sh <tool> A` runs the rule-count test.
+5. Tables: `python3 harness/extract.py raw` (every step) and
+   `python3 harness/analyze.py raw` (summary, resources).
+
+## 13. Files
+
+| File | Content |
+|---|---|
+| `REPORT-FINAL.md` | this report |
+| `final_tables.md` | per tool and case: top rate, hold, latency, startup, resources |
+| `tables.md` | every step of every tool and case |
+| `ANOMALIES.md` | method changes and anomalies with times and rechecks |
+| `bugs/BUG-01-...md` | reKuiper bug report draft (broker outage loss) |
+| `harness/` | all scripts and the generator source |
+| `raw/ex_A`, `raw/ex_B`, `raw/*.tgz` | every `summary.json`, `seconds.csv`, monitor file and log |
+
+Cost: about $5.30 for the main run and rechecks, plus about $0.80 for the
+split-broker rerun, about $6.10 in total (estimate; AWS billing data lags by a
+day). All instances, disks, security groups, key pairs and session keys are
+deleted.

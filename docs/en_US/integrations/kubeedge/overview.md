@@ -10,7 +10,7 @@ flowchart TB
     Rek -->|Processed Alerts / Metrics| Cloud
 ```
 
-As a Kubernetes-compliant platform, KubeEdge supports containerized deployment of rekuiper instances. Refer to the [installation guide](../../installation.md#install-via-helm--k8sk3s-) for instructions to install rekuiper in Kubernetes environments.
+As a Kubernetes-compliant platform, KubeEdge supports containerized deployment of rekuiper instances. Refer to the [installation guide](../../installation.md#_7-kubernetes-deployment-via-helm) for instructions to install rekuiper in Kubernetes environments.
 
 The edge layer of KubeEdge uses MQTT for communication between device twins and physical devices. To operate KubeEdge in dual MQTT mode or external broker mode, configure NanoMQ as the edge MQTT broker.
 

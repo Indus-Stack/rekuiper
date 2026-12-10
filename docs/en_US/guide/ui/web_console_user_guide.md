@@ -10,7 +10,7 @@ This document describes the web console interface, security architecture, and op
 
 In industrial edge, IIoT, and manufacturing environments, an unprotected web console is a critical security vulnerability. If exposed without restriction on `0.0.0.0` or public networks, unauthorized actors could alter streaming pipelines, tamper with PLC actuators, install malicious binaries, or exfiltrate sensor telemetry.
 
-![rekuiper Web Console Dashboard](/screenshots/console_overview.png)
+![rekuiper Web Console Dashboard](../../public/screenshots/console_overview.png)
 
 **rekuiper secures the web console through a three-layer defense:**
 1. **Disabled by Default**: The web console (`/ui`) is disabled out-of-the-box. Operators must explicitly enable it with a command-line flag, environment variable, or configuration key.
@@ -173,7 +173,7 @@ To prevent unauthorized access across open physical plant terminals:
   ```
 When set, the browser presents the **Console Authentication Dialog**. The operator enters the password or token once; the console securely caches the credential in `sessionStorage` and automatically signs all REST calls with `Authorization: Bearer <token>`.
 
-![Console Security Guard Modal](/screenshots/console_security_modal.png)
+![Console Security Guard Modal](../../public/screenshots/console_security_modal.png)
 
 ---
 
@@ -222,7 +222,7 @@ The **Pipelines & Rules** view (`#tab-btn-rules`) provides total control over co
 
 #### Visual Rule Designer Workflow
 
-![Guided Rule Designer Recipes](/screenshots/rule_designer_recipes.png)
+![Guided Rule Designer Recipes](../../public/screenshots/rule_designer_recipes.png)
 
 1. **Rule ID**: Unique identifier for the pipeline (e.g. `rule_motor_overheat_alert`).
 2. **Zero-Knowledge Rule Recipes**:
@@ -234,7 +234,7 @@ The **Pipelines & Rules** view (`#tab-btn-rules`) provides total control over co
    - Click any **Stream Field Pill** (`[temperature]`, `[humidity]`, `[device_id]`) to append projections without typing field names.
    - Click **Window Selection** to choose Tumbling, Hopping, or Session windowing strategies with plain-language explanations.
 
-![Window Explanations and SQL Formulation](/screenshots/rule_designer_window.png)
+![Window Explanations and SQL Formulation](../../public/screenshots/rule_designer_window.png)
 
 4. **Multi-Sink Outputs**:
    - Add multiple egress targets (MQTT, Webhook, File, Kafka) with custom payload templates.
@@ -248,7 +248,7 @@ The **Pipelines & Rules** view (`#tab-btn-rules`) provides total control over co
 
 The **Streams, Schemas & Connections** catalog (`#tab-btn-catalog`) manages ingress sources and data contracts:
 
-![IoT Stream Templates](/screenshots/stream_designer_templates.png)
+![IoT Stream Templates](../../public/screenshots/stream_designer_templates.png)
 
 | Feature / Button | Zero-Knowledge Capability |
 | :--- | :--- |
@@ -314,7 +314,7 @@ To ensure operators never need to search externally, every interactive component
 | UI Location | In-Console Trigger | Documentation Target | Purpose |
 | :--- | :--- | :--- | :--- |
 | **Topbar Navigation** | `📖 User Guide & Docs` | [Web Console User Guide](./web_console_user_guide.md) | Full user manual, security architecture, and operational journeys |
-| **Topbar Navigation** | `🔒 Console Security Status` | [Security & Access Control Architecture](./web_console_user_guide.md#1-security--access-control-architecture) | Port exposure protection, IP allowlists, and credentials |
+| **Topbar Navigation** | `🔒 Console Security Status` | [Security & Access Control Architecture](./web_console_user_guide.md#_1-security-access-control-architecture) | Port exposure protection, IP allowlists, and credentials |
 | **Rule Designer** | `📖 Rule Docs` | [Rule Overview](../rules/overview.md) | SQL syntax, temporal windows, and multi-sink actions |
 | **Rule Designer** | `📖 Window Docs` | [Window Functions](../../sqls/windows.md) | Tumbling, Hopping, Session, and Counting window semantics |
 | **Stream Designer** | `📖 Stream Docs` | [Stream Overview](../streams/overview.md) | Data sources, connectors, payload formats, and DDL syntax |

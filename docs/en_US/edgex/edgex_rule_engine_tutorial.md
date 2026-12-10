@@ -59,7 +59,7 @@ environment:
   CONNECTION__EDGEX__MQTTMSGBUS__TYPE: mqtt
 ```
 
-Refer to [Connection Reusability](../guide/sinks/builtin/edgex.md#connection-reuse-publish-example).
+Refer to [Connection Reusability](../guide/sinks/builtin/edgex.md#connection-reuse-example).
 
 ### 3. Create an EdgeX Stream
 
@@ -246,7 +246,7 @@ ziti edge create service rekuiper-service --configs rekuiper-host-cfg,rekuiper-i
 
 #### 3. Run with Docker Compose
 
-Deploy the zero-trust stack using [deploy/docker/docker-compose-edgex-openziti.yml](../../../deploy/docker/docker-compose-edgex-openziti.yml):
+Deploy the zero-trust stack using [deploy/docker/docker-compose-edgex-openziti.yml](https://github.com/Indus-Stack/rekuiper/blob/main/deploy/docker/docker-compose-edgex-openziti.yml):
 
 ```shell
 docker-compose -f deploy/docker/docker-compose-edgex-openziti.yml up -d

@@ -24,7 +24,7 @@ The MQTT action publishes output messages to an MQTT broker.
 | insecureSkipVerify | true | If `true`, TLS accepts any certificate from the server and any host name in that certificate. In this mode, TLS is vulnerable to man-in-the-middle attacks. Default: `false`. Use only with TLS connections. |
 | retained | true | If `true`, the broker stores the last retained message and its QoS for that topic. Default: `false`. |
 | compression | true | Compresses the payload with the specified method. Supported methods: `zlib`, `gzip`, `flate`, and `zstd`. |
-| connectionSelector | true | Reuses a shared MQTT broker connection. See [Connection selector](../../sources/builtin/mqtt.md#connectionselector). |
+| connectionSelector | true | Reuses a shared MQTT broker connection. See [Connection selector](../../sources/builtin/mqtt.md#connection-reuse). |
 
 Other common sink properties are supported. Refer to [sink common properties](../overview.md#common-properties) for more information.
 
@@ -64,7 +64,7 @@ The following sample configuration connects to AWS IoT with certificate and priv
 }
 ```
 
-You can verify the connectivity of the sink endpoint before rule execution by using the REST API: [Connectivity Check](../../../api/restapi/connection.md#connectivity-check).
+You can verify the connectivity of the sink endpoint before rule execution by using the REST API: [Connectivity Check](../../../api/restapi/connection.md#connectivity-health-checks).
 
 ## Dynamic Topic
 

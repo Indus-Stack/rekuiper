@@ -74,7 +74,7 @@ default:
 > [!NOTE]
 > When `connectionSelector` is configured in a configuration group, the engine ignores broker connection parameters (such as `server`) defined in that group.
 
-Verify broker reachability before runtime using the [Connectivity Check API](../../../api/restapi/connection.md#connectivity-check).
+Verify broker reachability before runtime using the [Connectivity Check API](../../../api/restapi/connection.md#connectivity-health-checks).
 
 ### Payload Handling
 

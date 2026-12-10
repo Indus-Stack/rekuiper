@@ -227,7 +227,7 @@ last_agg_hit_count()
 
 Returns the total number of times the aggregate rule condition evaluated to `true`. When invoked in a `HAVING` clause, the counter increments only when the `HAVING` condition is satisfied.
 
-For non-aggregate rules, use [last_hit_count](./other_functions.md#last_hit_count).
+For non-aggregate rules, use [last_hit_count](./other_functions.md#last-hit-count).
 
 ## LAST_AGG_HIT_TIME
 
@@ -237,7 +237,7 @@ last_agg_hit_time()
 
 Returns the 64-bit integer millisecond timestamp of the last event that triggered the aggregate rule. When invoked in a `HAVING` clause, the timestamp updates only when the `HAVING` condition is satisfied.
 
-For non-aggregate rules, use [last_hit_time](./other_functions.md#last_hit_time).
+For non-aggregate rules, use [last_hit_time](./other_functions.md#last-hit-time).
 
 ## PERCENTILE_CONT
 

@@ -9,7 +9,7 @@ rekuiper is a single-binary **MQTT rule engine** and **streaming SQL processor**
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-yellow.svg)](LICENSE)
 [![Docker Pulls](https://img.shields.io/docker/pulls/indusstack/rekuiper?color=blue&logo=docker)](https://hub.docker.com/r/indusstack/rekuiper)
 
-[Documentation](https://rekuiper.indramqtt.com) · [Run the demo](#try-it-in-60-seconds) · [Benchmarks](#measured-on-one-cpu-core) · [Is it a fit?](#is-it-a-fit) · [Coming from eKuiper?](#coming-from-ekuiper)
+[Documentation](https://rekuiper.indramqtt.com) · [Run the demo](#try-it-in-60-seconds) · [Benchmarks](#december-2026-mqtt-benchmark) · [Is it a fit?](#is-it-a-fit) · [Coming from eKuiper?](#coming-from-ekuiper)
 
 ---
 
@@ -127,22 +127,11 @@ GROUP BY deviceId, TUMBLINGWINDOW(ss, 60)
 
 ---
 
-## Measured on one CPU core
+## December 2026 MQTT benchmark
 
-All tests run in a container limited to one CPU core and 1 GiB of RAM.
+Across three runs with one Mosquitto broker, reKuiper 2026.12.1 sustained **93,600–108,000 input messages/s for 120 seconds** with zero observed loss. Each run forwarded 200-byte MQTT messages on a two-vCPU engine.
 
-| Measure | Result | Tested on |
-| :--- | :--- | :--- |
-| End-to-end streaming SQL throughput | 1,141,417 events per second (438 ms for 500k records) | 1.0.0-rc5 |
-| Zero-parse in-process SQL pipeline | 2,464,711 events per second (203 ms for 500k records) | 1.0.0-rc5 |
-| Parallel rules on one stream | 1,000 rules, 500,000 evaluations per second | 0.505 |
-| MQTT rule throughput, single rule | 150,000 to 200,000 messages per second | 0.500 |
-| Heap memory under load | 4.4 to 10.2 MiB | 0.500 |
-| Footprint | One static Rust binary, about 30 MB | 1.0.0-rc5 |
-
-Full method, hardware limits, and comparisons with eKuiper, Telegraf, and Redpanda Connect: [Benchmark Overview](docs/en_US/benchmarks/overview.md).
-
----
+[Compare the nine engines and see the methodology](docs/en_US/benchmarks/overview.md).
 
 ## Connectors
 

@@ -2,7 +2,7 @@
 
 This document describes the core reliable execution contracts, atomic checkpoint storage, and ordered ingress controls in `rekuiper`.
 
-![Reliable Checkpoint, Outbox, and Delivery Flow](/diagrams/reliable_checkpoint_flow.svg)
+![Reliable Checkpoint, Outbox, and Delivery Flow](../public/diagrams/reliable_checkpoint_flow.svg)
 
 ## Runtime Reachability Status (Gates 1–2)
 
@@ -50,7 +50,7 @@ Schema endpoints (`POST /schemas/:kind`, `PUT /schemas/:kind/:name`, `PUT /schem
 
 ## Generation Fencing and Outbox Dispatch
 
-![Single-Source Recovery, Fencing, and Outbox Dispatch](/diagrams/reliable_outbox_recovery.svg)
+![Single-Source Recovery, Fencing, and Outbox Dispatch](../public/diagrams/reliable_outbox_recovery.svg)
 
 - **Generation Fencing (`core/reliability/generation.rs`)**: `GenerationFence` activates new rule generations and revokes older generations. Revoked writers cannot commit checkpoints or claim pending outbox entries, while durable unsettled effects remain intact.
 - **Outbox Dispatch (`server/engine/outbox_dispatch.rs`)**: `OutboxDispatcher` and `DispatchCoordinator` enforce exclusive `(rule_id, action_id)` leases, preserve per-`order_key` ordering, pass deterministic idempotency keys, and route permanent failures to an explicit DLQ policy. Unsettled `Retryable` and `Ambiguous` effects stay in SQLite so restarts resend them.

@@ -24,13 +24,13 @@ Other common sink properties are supported. Refer to [sink common properties](..
 
 When the WebSocket sink defines both `addr` and `path`, rekuiper operates as a WebSocket client. rekuiper connects to the remote server and pushes messages through that connection.
 
-You can verify the connectivity of the sink endpoint before rule execution by using the REST API: [Connectivity Check](../../../api/restapi/connection.md#connectivity-check).
+You can verify the connectivity of the sink endpoint before rule execution by using the REST API: [Connectivity Check](../../../api/restapi/connection.md#connectivity-health-checks).
 
 ## rekuiper as WebSocket Server
 
 When the WebSocket sink defines `path` and leaves `addr` empty, rekuiper operates as a WebSocket server. rekuiper waits for remote clients to connect and pushes messages to connected clients.
 
-When `checkConnection` is set to `true`, rekuiper verifies that the corresponding WebSocket endpoint and active connection exist before creating the rule. Refer to [Manage WebSocket Connection](../../../api/restapi/connection.md#manage-websocket-connection) for details on managing connections through the REST API.
+When `checkConnection` is set to `true`, rekuiper verifies that the corresponding WebSocket endpoint and active connection exist before creating the rule. Refer to [Manage WebSocket Connection](../../../api/restapi/connection.md#manage-connections) for details on managing connections through the REST API.
 
 ### Server Configuration
 

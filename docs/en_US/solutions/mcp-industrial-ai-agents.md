@@ -14,7 +14,7 @@ Physical AI and industrial edge operations require AI agents to inspect telemetr
 
 Large Language Models (LLMs) cannot safely interact directly with raw Modbus PLC registers or MQTT wildcards. `rekuiper-mcp` provides a structured, sandboxed boundary:
 
-![rekuiper-mcp Architecture](/diagrams/mcp_architecture.svg)
+![rekuiper-mcp Architecture](../public/diagrams/mcp_architecture.svg)
 
 ### How It Works
 1. **Model Context Protocol (JSON-RPC):** The AI assistant communicates with `rekuiper-mcp` via `stdio` transport.

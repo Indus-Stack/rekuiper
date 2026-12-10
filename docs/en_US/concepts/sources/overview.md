@@ -8,7 +8,7 @@ A source defines connection parameters to external resources and ingests streami
 
 Creating a stream or table creates a logical definition rather than an active physical connection. Rules reference this logical definition in the `FROM` clause. The source starts only when an associated rule starts.
 
-By default, if multiple rules reference the same source, each rule instantiates an isolated source instance. To optimize performance across multiple rules, configure the source as a [shared stream](../../guide/streams/overview.md#share-source-instance-across-rules).
+By default, if multiple rules reference the same source, each rule instantiates an isolated source instance. To optimize performance across multiple rules, configure the source as a [shared stream](../../guide/streams/overview.md#shared-source-instances).
 
 ## Decoding
 

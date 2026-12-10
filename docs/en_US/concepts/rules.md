@@ -30,7 +30,7 @@ You can run multiple rules simultaneously. rekuiper runs as a single process, an
 
 All rules share hardware resources. You can configure operator buffer limits on individual rules to control resource consumption.
 
-When multiple rules reference a **[Shared Stream](../guide/streams/overview.md#share-source-instance-across-rules)**, they share upstream source components for ingestion and decoding.
+When multiple rules reference a **[Shared Stream](../guide/streams/overview.md#shared-source-instances)**, they share upstream source components for ingestion and decoding.
 
 Rules that reference a shared stream form a single Directed Acyclic Graph (DAG). You can add or remove downstream rules dynamically.
 

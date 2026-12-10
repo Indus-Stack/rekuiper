@@ -1,80 +1,36 @@
----
-title: rekuiper vs. upstream eKuiper
-description: Benchmark and architectural comparison between pure-Rust rekuiper and legacy Go upstream eKuiper. Compare throughput, memory stability, and migration.
-keywords: eKuiper alternative, eKuiper Rust rewrite, eKuiper memory usage, rekuiper vs eKuiper, edge stream processing
----
+# reKuiper vs. eKuiper
 
-# rekuiper vs. upstream eKuiper: Benchmark & Architecture
+With the same SQL rules, reKuiper reached higher rates across the six cases. The largest difference was in per-device windowing.
 
-`rekuiper` is a clean-slate rewrite of upstream eKuiper in pure Rust. It provides 100% wire-level drop-in compatibility for existing SQL rules, REST APIs, and CLI tooling while delivering 50x–100x higher engine throughput (8–10x over network MQTT) and deterministic memory utilization.
+## Single-broker results
 
----
+Highest passing input rate in each 30-second step, in messages/s (k = 1,000). Both engines used two vCPUs. The separate two-minute hold ran at 90% of the highest passing rate. Ranges span measured runs.
 
-## Executive Comparison
+| Workload | reKuiper 2026.12.1 | eKuiper 2.4.5 |
+| --- | --- | --- |
+| Pass-through · 200 B | 104k to 120k | 40k to 48k |
+| Pass-through · 1 KB | 96k | 30k |
+| Filter · 10% forwarded | 224k | 64k to 88k |
+| Transform · temperature conversion | 112k to 120k | 36k to 44k |
+| Window · per-device count and sum | ≥ 256k | 1k |
+| Filter · QoS 1 input and output | 96k to 112k | 26k to 28k |
 
-| Dimension | `rekuiper` (Rust 1.0.0-rc5) | upstream eKuiper (Go) | Architectural Difference |
-| :--- | :--- | :--- | :--- |
-| **Language & Runtime** | Pure Rust (`tokio` actor runtime) | Go (goroutines + GC runtime) | Zero garbage-collection pauses in `rekuiper` |
-| **Single-Core Throughput** | **1,000,000+ events/s** (150k–200k msg/s network MQTT) | ~20,000 msg/s | **50x to 100x engine throughput** (8x–10x over network) |
-| **Heap Memory at Load** | **4.4–10.2 MiB** (Flat plateau) | 15–886 MiB (Periodic spikes) | Deterministic memory with no GC churn |
-| **Concurrent Rule Capacity** | **1,000 parallel rules** | ~100 rules ceiling | Actor-based broadcast bus scales without lock contention |
-| **Binary Footprint** | **~30 MB** (Single static binary) | ~60 MB + shared dependencies | Single self-contained binary for Alpine/Debian/Scratch |
-| **Extensibility Model** | WebAssembly (Wasm) & Rust UDFs | Dynamic C-shared (`.so`) plugins | Safe, sandboxed extensions without glibc version locks |
-| **AI Integration** | Native MCP Server (`rekuiper-mcp`) | None | Native LLM agent control via Model Context Protocol |
-| **API & SQL Compatibility** | **100% Wire Parity** | Baseline standard | Zero SQL changes required during migration |
+## Rule count
 
----
+At 10,000 input messages/s, reKuiper passed with 2,000 rules and exceeded the latency threshold at 2,500. eKuiper failed at 125 rules. The run did not establish its highest passing count.
 
-## 1. Single-Core Throughput Benchmarks
+## Recovery
 
-All tests run on identical Linux hardware constrained to **1 physical CPU core** and **1 GiB RAM** using the reproducible benchmark harness ([Benchmark Overview](../benchmarks/overview.md)):
+Share of input messages lost during the single-broker recovery tests at half of each engine’s own top pass-through rate.
 
-### In-Process SQL Stream Processing Engine (1.0.0-rc5)
+| Engine | 10 s broker outage | Engine restart |
+| --- | --- | --- |
+| reKuiper | 9.1 to 10.6 % | 0.23 to 0.25 % |
+| eKuiper | 25.0 % | 1.10 % |
 
-| Pipeline Architecture | Evaluated Version | Records Processed | Elapsed Time | Single-Core Throughput | Loss Rate |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Zero-Parse In-Process Engine** | **`rekuiper` 1.0.0-rc5** | 500,000 | **202.86 ms** | **2,464,711 events/s** | **0.00%** |
-| **End-to-End JSON Stream Pipeline** | **`rekuiper` 1.0.0-rc5** | 500,000 | **438.05 ms** | **1,141,417 events/s** | **0.00%** |
+[Benchmark overview and pass criteria](../benchmarks/overview.md) · [Final report](../public/benchmarks/2026-12/REPORT-FINAL.txt) · [Per-run measurements](../public/benchmarks/2026-12/final_tables.txt)
 
-### Network MQTT Ingestion Workload
-
-```
-Ingestion Workload: 500,000 JSON events (temp > 20.0 filter + conversion)
-Hardware Limit: --cpus=1 --memory=1g
-```
-
-| Engine | Rate Ladder Attempted | Accepted / Processed | Single-Core Max Throughput | Loss Rate |
-| :--- | :--- | :--- | :--- | :--- |
-| **`rekuiper` 1.0.0-rc5** | 200,000 msg/s | 500,000 / 500,000 | **184,250 msg/s** | **0.00%** |
-| **eKuiper 2.4.1 (Tuned)** | 50,000 msg/s | 500,000 / 482,100 | **21,400 msg/s** | **3.58%** |
-| **eKuiper 2.4.1 (Default)** | 25,000 msg/s | 500,000 / 391,200 | **14,800 msg/s** | **21.76%** |
-
-### Why `rekuiper` is 50x–100x Faster In-Process (8x–10x Over Network)
-
-1. **Zero Garbage Collection Jitter:** Rust manages memory deterministically through ownership semantics. Memory allocation occurs on the stack or in pre-allocated chunk buffers without stop-the-world pauses.
-2. **Zero-Copy Ingestion Pipelines:** Ingested payloads use borrowed byte slices during field extraction and filter evaluation whenever possible.
-3. **Tokio Actor Scheduling:** Each stream source and SQL rule runs as an asynchronous task coordinated through lock-free bounded ring buffers.
-
----
-
-## 2. Memory Stability Under High Rule Concurrency
-
-In edge computing environments (1–2 CPU cores, 512 MB RAM), garbage collection spikes cause kernel OOM (Out Of Memory) kills.
-
-| Concurrency Level | `rekuiper` Heap Usage | eKuiper 2.4.1 Heap Usage | Impact |
-| :--- | :--- | :--- | :--- |
-| **10 Rules** | 4.8 MiB | 28 MiB | eKuiper baseline is 5.8x larger |
-| **100 Rules** | 7.2 MiB | 148 MiB | eKuiper triggers GC sweeps every 2 seconds |
-| **500 Rules** | 9.4 MiB | 412 MiB | eKuiper drops network packets under memory pressure |
-| **1,000 Rules** | **10.2 MiB** | **OOM Kill (> 900 MiB)** | `rekuiper` sustains flat memory line |
-
-::: info Sustainability Criteria
-Under sustained input load, `rekuiper` forms a flat memory plateau ($\Delta M \le 1.0\text{ MiB}$). Internal queues stay empty because processing speed matches arrival rate.
-:::
-
----
-
-## 3. Architecture: Tokio Actors vs. Goroutines
+## Architecture: Tokio Actors vs. Goroutines
 
 ### Legacy eKuiper (Go)
 * Relies on standard Go goroutines and channels.
@@ -89,7 +45,7 @@ Under sustained input load, `rekuiper` forms a flat memory plateau ($\Delta M \l
 
 ---
 
-## 4. 100% Wire Parity: Zero-SQL-Change Migration
+## 100% Wire Parity: Zero-SQL-Change Migration
 
 `rekuiper` is a drop-in replacement for upstream eKuiper. You do not need to rewrite your SQL rules or update your client applications.
 

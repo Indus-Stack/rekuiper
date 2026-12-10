@@ -10,7 +10,7 @@ Explore the public [Interactive OpenAPI / Swagger UI](../swagger.md) directly in
 - **Embedded Node OpenAPI 3.0 (`/api-docs`)**: Test endpoints, execute dry-run SQL validations, and inspect JSON contracts on your running node on port `9081`.
 - **Web Management Console (`/ui`)**: Monitor fleet throughput, inspect active rule pipelines, and review Dead-Letter Queue (DLQ) poison pills.
 
-See the complete guide and walkthrough in [Management with the Interactive OpenAPI / Swagger UI](../../getting_started/getting_started.md#5-method-c-management-with-the-interactive-openapi-swagger-ui).
+See the complete guide and walkthrough in [Management with the Interactive OpenAPI / Swagger UI](../../getting_started/getting_started.md#_5-method-c-management-with-the-interactive-openapi-swagger-ui).
 :::
 
 ## System Information

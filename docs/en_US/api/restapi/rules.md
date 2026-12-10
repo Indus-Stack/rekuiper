@@ -277,7 +277,7 @@ HTTP status codes:
 - `400 Bad Request`: Request body, SQL syntax, graph definition, or typed capability plan is invalid. Typed plan failures include `error`, `message`, `diagnostics`, `effective_guarantees`, and `limiting_component`.
 - `422 Unprocessable Entity`: Rule validation failed because required actions or definitions are missing.
 
-![Shared Typed Plan Validation and Secret Redaction](/diagrams/typed_plan_validation.svg)
+![Shared Typed Plan Validation and Secret Redaction](../../public/diagrams/typed_plan_validation.svg)
 
 ## Query Rule Execution Plan
 

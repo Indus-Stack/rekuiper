@@ -239,7 +239,7 @@ In legacy installations, `pluginHosts` specifies the repository URL hosting preb
 
 ## Sink Cache Configuration
 
-Configure default caching behavior for output sinks. You can override these settings at the rule level. Refer to [Sink Caching](../guide/sinks/overview.md#caching).
+Configure default caching behavior for output sinks. You can override these settings at the rule level. Refer to [Sink Caching](../guide/sinks/overview.md#sink-caching).
 
 ```yaml
 sink:
@@ -284,7 +284,7 @@ store:
 ```
 
 - `type`: Database backend for internal state (`sqlite`, `redis`, or `fdb`).
-- `extStateType`: Storage backend queried by SQL [get_keyed_state](../sqls/functions/other_functions.md#get_keyed_state).
+- `extStateType`: Storage backend queried by SQL [get_keyed_state](../sqls/functions/other_functions.md#get-keyed-state).
 - `sqlite.name`: SQLite database filename (defaults to `sqliteKV.db`).
 - `redis.connectionSelector`: Reuses connection credentials defined in `etc/connections/connection.yaml`.
 

@@ -154,7 +154,7 @@ erase(obj, k)
 object_erase(obj, k)
 ```
 
-Removes specified keys from an object. If `k` is a string, the function removes that single key. If `k` is an array of strings, the function removes all matching keys. [`object_erase`](#object_erase) is an exact synonym.
+Removes specified keys from an object. If `k` is a string, the function removes that single key. If `k` is an array of strings, the function removes all matching keys. [`object_erase`](#object-erase) is an exact synonym.
 
 Example:
 
@@ -195,7 +195,7 @@ obj_to_kvpair_array(obj)
 object_to_kvpair_array(obj)
 ```
 
-Converts an object into an array of key-value objects. [`object_to_kvpair_array`](#object_to_kvpair_array) is an exact synonym.
+Converts an object into an array of key-value objects. [`object_to_kvpair_array`](#object-to-kvpair-array) is an exact synonym.
 
 Example:
 
@@ -261,7 +261,7 @@ Result:
 object_to_kvpair_array(obj)
 ```
 
-Drop-in alias for [`obj_to_kvpair_array`](#obj_to_kvpair_array). Converts a JSON object or map into an array of key-value pair objects.
+Drop-in alias for [`obj_to_kvpair_array`](#obj-to-kvpair-array). Converts a JSON object or map into an array of key-value pair objects.
 
 ### Parameters
 

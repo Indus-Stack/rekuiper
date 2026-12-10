@@ -1,0 +1,235 @@
+
+### reKuiper 2026.12.1, stack A (main run; no resource data, A11)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 96000 | 112493 | 86400: pass, p99 4.0 ms, loss 0.00 % | 3.5 / 1.9 / 2.1 ms | 6.871 / 10.419 s | no data |
+| w1-200 | 112000 | 127996 | 100800: pass, p99 5.4 ms, loss 0.00 % | 9.4 / 5.8 / 5.2 ms | 6.511 / 10.06 s | no data |
+| w2-200 | 224000 | 25394 | 201600: pass, p99 5.7 ms, loss 0.00 % | 12.4 / 8.0 / 6.0 ms | 6.577 / 10.125 s | no data |
+| w3-200 | 120000 | 127996 | 108000: pass, p99 6.0 ms, loss 0.00 % | 11.4 / 6.8 / 5.9 ms | 6.582 / 10.131 s | no data |
+| w4-200 | 256000 | 278423 | 230400: pass, p99 218.6 ms, loss 0.00 % | 509.4 / 454.7 / 439.3 ms | 6.577 / 10.422 s | no data |
+| w5-200 | 112000 | 12697 | 100800: pass, p99 3.5 ms, loss 0.00 % | 3.5 / 5.0 / 4.4 ms | 6.572 / 10.12 s | no data |
+
+- Broker down 10 s at 56000 msg/s: loss 9.645 %, p99 5284 ms
+- Engine restart at 56000 msg/s: loss 0.231 %, p99 6 ms
+
+### reKuiper 2026.12.1, stack B (main run; no resource data, A11)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 96000 | 113227 | 86400: pass, p99 2.4 ms, loss 0.00 % | 3.1 / 1.6 / 2.1 ms | 6.821 / 10.371 s | no data |
+| w1-200 | 104000 | 127993 | 93600: pass, p99 5.2 ms, loss 0.00 % | 10.5 / 6.0 / 5.2 ms | 6.515 / 10.062 s | no data |
+| w2-200 | 224000 | 25394 | 201600: pass, p99 5.7 ms, loss 0.00 % | 12.2 / 7.9 / 6.0 ms | 6.561 / 10.11 s | no data |
+| w3-200 | 112000 | 127994 | 100800: pass, p99 6.0 ms, loss 0.00 % | 12.9 / 7.1 / 6.1 ms | 6.523 / 10.07 s | no data |
+| w4-200 | 256000 | 255980 | 230400: pass, p99 1297.4 ms, loss 0.00 % | 469.0 / 458.0 / 437.2 ms | 6.55 / 10.775 s | no data |
+| w5-200 | 96000 | 11110 | 86400: pass, p99 3.8 ms, loss 0.00 % | 3.2 / 4.4 / 3.7 ms | 6.534 / 10.082 s | no data |
+
+- Broker down 10 s at 52000 msg/s: loss 10.632 %, p99 4669 ms
+- Engine restart at 52000 msg/s: loss 0.250 %, p99 6 ms
+
+### reKuiper 2026.12.1, stack A rerun with clean restarts and monitors (R2)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-200 | 120000 | 127993 | 108000: pass, p99 15.3 ms, loss 0.00 % | 8.7 / 5.7 / 7.0 ms | 6.49 / 10.039 s | engine 94 % CPU, 14 MiB; broker 88 % CPU |
+| w5-200 | 112000 | 12697 | 100800: pass, p99 9.1 ms, loss 0.00 % | 3.5 / 4.8 / 4.6 ms | 6.886 / 10.435 s | engine 43 % CPU, 11 MiB; broker 78 % CPU |
+
+- Broker down 10 s at 60000 msg/s: loss 9.149 %, p99 5632 ms
+- Engine restart at 60000 msg/s: loss 0.252 %, p99 6 ms
+- Idle footprint (60 s): 0.1 % CPU, 12 MiB
+
+### Vector 0.63.0, stack A, corrected QoS (R7, the valid Vector run)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 64000 | 93207 | 57600: pass, p99 13.6 ms, loss 0.00 % | 4.0 / 4.0 / 7.7 ms | 3.825 / 7.374 s | engine 155 % CPU, 43 MiB; broker 76 % CPU |
+| w1-200 | 88000 | 109784 | 79200: FAIL, p99 12296.2 ms, loss 5.90 % | 2783.2 / 7.2 / 11.9 ms | 3.588 / 7.136 s | engine 155 % CPU, 48 MiB; broker 64 % CPU |
+| w2-200 | 120000 | 12697 | 108000: pass, p99 11.8 ms, loss 0.00 % | 17.1 / 9.8 / 8.4 ms | 3.52 / 7.07 s | engine 103 % CPU, 40 MiB; broker 50 % CPU |
+| w3-200 | 96000 | 115698 | 86400: pass, p99 20.2 ms, loss 0.00 % | 13.4 / 8.4 / 13.7 ms | 3.524 / 7.072 s | engine 171 % CPU, 43 MiB; broker 68 % CPU |
+| w4-200 | 144000 | 155886 | 129600: FAIL, p99 9183.2 ms, loss 9.28 % | 1143.8 / 517.4 / 466.2 ms | 3.539 / 7.658 s | engine 171 % CPU, 82 MiB; broker 48 % CPU |
+| w5-200 | 112000 | 12697 | 100800: pass, p99 12.8 ms, loss 0.00 % | 3.7 / 5.7 / 7.1 ms | 3.529 / 7.077 s | engine 112 % CPU, 41 MiB; broker 87 % CPU |
+
+- Broker down 10 s at 44000 msg/s: loss 0.007 %, p99 10158 ms
+- Engine restart at 44000 msg/s: loss 0.415 %, p99 7 ms
+- Idle footprint (60 s): 0.0 % CPU, 41 MiB
+
+### Vector 0.63.0, stack A, W3 with in-place VRL (P1)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w3-200 | 88000 | 112157 | 79200: pass, p99 17.7 ms, loss 0.00 % | 11.8 / 7.9 / 11.5 ms | 3.556 / 7.104 s | engine 161 % CPU, 44 MiB; broker 67 % CPU |
+- Idle footprint (60 s): 0.0 % CPU, 35 MiB
+
+### Vector 0.63.0, stack A, first run (sink QoS 1 by mistake, A15; superseded)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 64000 | 80800 | 57600: pass, p99 2.3 ms, loss 0.00 % | 4.2 / 3.7 / 2.2 ms | 3.798 / 7.349 s | no data |
+| w1-200 | 80000 | 99617 | 72000: pass, p99 5.4 ms, loss 0.00 % | 11.7 / 7.3 / 5.6 ms | 3.421 / 6.965 s | no data |
+| w2-200 | 128000 | 16486 | 115200: pass, p99 6.0 ms, loss 0.00 % | 11.8 / 7.3 / 6.1 ms | 3.544 / 7.093 s | no data |
+| w3-200 | 24000 | 23998 | 21600: pass, p99 81.2 ms, loss 0.00 % | 65.5 / 67.3 / 78.0 ms | 3.649 / 7.198 s | no data |
+| w4-200 | 144000 | 144810 | 129600: FAIL, p99 9175.0 ms, loss 9.04 % | 1665.0 / 1666.0 / 1514.5 ms | 3.511 / 7.63 s | no data |
+| w5-200 | 120000 | 12697 | 108000: pass, p99 3.7 ms, loss 0.00 % | 5.2 / 5.3 / 4.6 ms | 3.526 / 7.074 s | no data |
+
+- Broker down 10 s at 40000 msg/s: loss 0.008 %, p99 10150 ms
+- Engine restart at 40000 msg/s: loss 0.486 %, p99 8 ms
+
+### eKuiper 2.4.5, stack A
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 30000 | 39548 | 27000: pass, p99 11.3 ms, loss 0.00 % | 6.9 / 4.7 / 6.6 ms | 6.922 / 10.47 s | engine 140 % CPU, 17 MiB; broker 37 % CPU |
+| w1-200 | 40000 | 45260 | 36000: pass, p99 20.5 ms, loss 0.00 % | 21.4 / 13.0 / 13.9 ms | 6.546 / 10.094 s | engine 166 % CPU, 16 MiB; broker 38 % CPU |
+| w2-200 | 64000 | 9361 | 57600: pass, p99 13.6 ms, loss 0.00 % | 36.0 / 19.2 / 14.0 ms | 6.593 / 10.142 s | engine 128 % CPU, 16 MiB; broker 29 % CPU |
+| w3-200 | 36000 | 41465 | 32400: pass, p99 18.1 ms, loss 0.00 % | 32.0 / 17.2 / 13.5 ms | 6.601 / 10.15 s | engine 152 % CPU, 16 MiB; broker 33 % CPU |
+| w4-200 | 1000 | 36341 | 900: pass, p99 1004.0 ms, loss 0.00 % | 994.8 / 999.4 / 1002.0 ms | 6.604 / 10.362 s | engine 12 % CPU, 19 MiB; broker 4 % CPU |
+| w5-200 | 28000 | 2826 | 25200: pass, p99 15.7 ms, loss 0.00 % | 3.0 / 3.1 / 6.2 ms | 6.608 / 10.157 s | engine 93 % CPU, 15 MiB; broker 29 % CPU |
+
+- Broker down 10 s at 20000 msg/s: loss 25.007 %, p99 12 ms
+- Engine restart at 20000 msg/s: loss 1.102 %, p99 13 ms
+- Idle footprint (60 s): 0.0 % CPU, 13 MiB
+
+### eKuiper 2.4.5, stack B (before fixes M13 and A11)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 30000 | 43110 | 27000: pass, p99 4.3 ms, loss 0.00 % | 6.7 / 3.9 / 3.9 ms | 6.852 / 10.4 s | no data |
+| w1-200 | 48000 | 48865 | 43200: pass, p99 8.5 ms, loss 0.00 % | 18.8 / 11.1 / 8.8 ms | 7.549 / 11.096 s | no data |
+| w2-200 | 88000 | 10151 | 79200: pass, p99 10.0 ms, loss 0.00 % | 26.6 / 14.3 / 10.9 ms | 6.686 / 10.234 s | no data |
+| w3-200 | 44000 | 44068 | 39600: pass, p99 9.7 ms, loss 0.00 % | 27.1 / 13.9 / 10.1 ms | 6.557 / 10.106 s | no data |
+| w4-200 | 1000 | 35455 | 900: pass, p99 1004.0 ms, loss 0.00 % | 995.8 / 1001.0 / 1002.5 ms | 6.551 / 10.142 s | no data |
+| w5-200 | 26000 | 2778 | 23400: pass, p99 3.4 ms, loss 0.00 % | 2.4 / 2.3 / 2.8 ms | 6.645 / 10.193 s | no data |
+
+- Broker down 10 s at 24000 msg/s: loss 25.010 %, p99 11 ms
+- Engine restart at 24000 msg/s: loss 1.096 %, p99 11 ms
+
+### Telegraf 1.40.4, stack A
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 40000 | 55999 | 36000: pass, p99 37.2 ms, loss 0.00 % | 16.0 / 18.9 / 28.5 ms | 3.752 / 7.322 s | engine 138 % CPU, 103 MiB; broker 54 % CPU |
+| w1-200 | 52000 | 63998 | 46800: pass, p99 52.1 ms, loss 0.00 % | 25.0 / 25.2 / 34.1 ms | 3.443 / 6.991 s | engine 144 % CPU, 102 MiB; broker 45 % CPU |
+| w2-200 | 88000 | 10701 | 79200: pass, p99 28.1 ms, loss 0.00 % | 27.0 / 21.0 / 24.8 ms | 3.46 / 7.01 s | engine 138 % CPU, 91 MiB; broker 36 % CPU |
+| w3-200 | 48000 | 62646 | 43200: pass, p99 35.1 ms, loss 0.00 % | 26.2 / 23.3 / 30.0 ms | 3.466 / 7.035 s | engine 134 % CPU, 97 MiB; broker 39 % CPU |
+| w4-200 | 112000 | 116342 | 100800: FAIL, p99 12697.6 ms, loss 9.97 % | 527.9 / 490.8 / 1939.5 ms | 3.473 / 7.89 s | engine 168 % CPU, 150 MiB; broker 42 % CPU |
+| w5-200 | 22000 | 2896 | 19800: pass, p99 33.2 ms, loss 0.00 % | 12.4 / 12.6 / 22.9 ms | 3.457 / 7.006 s | engine 71 % CPU, 81 MiB; broker 28 % CPU |
+
+- Broker down 10 s at 26000 msg/s: loss 25.045 %, p99 23 ms
+- Engine restart at 26000 msg/s: loss 0.293 %, p99 25 ms
+- Idle footprint (60 s): 1.0 % CPU, 40 MiB
+
+### Apache NiFi 2.13.0, stack A
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 0 | 4000 | — | — / — / — ms | 32.104 / 35.97 s | no data |
+| w1-200 | 0 | 4044 | — | — / — / — ms | 30.593 / 34.48 s | no data |
+| w2-200 | 0 | 658 | — | — / — / — ms | 31.019 / 34.884 s | no data |
+| w3-200 | 0 | 2108 | — | — / — / — ms | 32.159 / 36.108 s | no data |
+| w4-200 | NA |  |  |  |  |  |
+| w5-200 | 0 | 539 | — | — / — / — ms | 32.426 / 36.399 s | no data |
+- Idle footprint (60 s): 2.8 % CPU, 852 MiB
+
+### Redpanda Connect 4.121.0, stack B
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 28000 | 35222 | 25200: pass, p99 20.4 ms, loss 0.00 % | 7.6 / 9.1 / 14.8 ms | 3.758 / 7.306 s | engine 161 % CPU, 92 MiB; broker 28 % CPU |
+| w1-200 | 36000 | 44796 | 32400: pass, p99 26.6 ms, loss 0.00 % | 24.8 / 18.1 / 20.3 ms | 3.413 / 6.962 s | engine 165 % CPU, 86 MiB; broker 33 % CPU |
+| w2-200 | 56000 | 6349 | 50400: pass, p99 25.7 ms, loss 0.00 % | 40.6 / 23.5 / 22.6 ms | 3.498 / 7.046 s | engine 162 % CPU, 80 MiB; broker 27 % CPU |
+| w3-200 | 32000 | 40661 | 28800: pass, p99 269.8 ms, loss 0.00 % | 34.8 / 22.5 / 22.7 ms | 3.51 / 7.057 s | engine 166 % CPU, 86 MiB; broker 30 % CPU |
+| w4-200 | 48000 | 51649 | 43200: FAIL, p99 20217.9 ms, loss 16.21 % | 1074.2 / 923.1 / 2603.0 ms | 3.511 / 7.97 s | engine 192 % CPU, 1026 MiB; broker 24 % CPU |
+| w5-200 | 36000 | 4687 | 32400: pass, p99 19.6 ms, loss 0.00 % | 2.5 / 3.5 / 12.2 ms | 3.549 / 7.096 s | engine 146 % CPU, 90 MiB; broker 32 % CPU |
+
+- Broker down 10 s at 18000 msg/s: loss 6.990 %, p99 6574 ms
+- Engine restart at 18000 msg/s: loss 0.598 %, p99 19 ms
+- Idle footprint (60 s): 0.0 % CPU, 226 MiB
+
+### Node-RED 5.0.10, stack B
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 22000 | 47127 | 19800: pass, p99 24.4 ms, loss 0.00 % | 10.1 / 7.2 / 12.8 ms | 3.816 / 7.365 s | engine 64 % CPU, 211 MiB; broker 23 % CPU |
+| w1-200 | 32000 | 53684 | 28800: pass, p99 35.7 ms, loss 0.00 % | 35.4 / 17.8 / 20.1 ms | 3.419 / 6.987 s | engine 65 % CPU, 328 MiB; broker 26 % CPU |
+| w2-200 | 44000 | 6348 | 39600: pass, p99 42.2 ms, loss 0.00 % | 31.8 / 29.6 / 32.0 ms | 3.554 / 7.101 s | engine 65 % CPU, 329 MiB; broker 19 % CPU |
+| w3-200 | 30000 | 53330 | 27000: pass, p99 32.2 ms, loss 0.00 % | 43.4 / 22.9 / 21.9 ms | 3.538 / 7.085 s | engine 64 % CPU, 213 MiB; broker 22 % CPU |
+| w4-200 | 80000 | 89508 | 72000: FAIL, p99 17809.4 ms, loss 10.89 % | 735.7 / 566.8 / 1939.5 ms | 3.506 / 7.307 s | engine 105 % CPU, 425 MiB; broker 30 % CPU |
+| w5-200 | 32000 | 6348 | 28800: pass, p99 30.2 ms, loss 0.00 % | 6.7 / 6.7 / 16.4 ms | 3.556 / 7.103 s | engine 67 % CPU, 236 MiB; broker 28 % CPU |
+
+- Broker down 10 s at 16000 msg/s: loss 25.038 %, p99 18 ms
+- Engine restart at 16000 msg/s: loss 1.480 %, p99 19 ms
+- Idle footprint (60 s): 0.8 % CPU, 164 MiB
+
+### Arroyo 0.16.0, stack B
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 80000 | 95997 | 72000: pass, p99 66.2 ms, loss 0.00 % | 53.2 / 54.8 / 58.7 ms | 4.824 / 8.416 s | engine 38 % CPU, 85 MiB; broker 85 % CPU |
+| w1-200 | 120000 | 127996 | 108000: pass, p99 61.6 ms, loss 0.00 % | 56.3 / 55.5 / 56.6 ms | 5.003 / 8.573 s | engine 33 % CPU, 47 MiB; broker 83 % CPU |
+| w2-200 | 192000 | 22717 | 172800: pass, p99 56.0 ms, loss 0.00 % | 54.4 / 54.0 / 54.4 ms | 4.59 / 8.137 s | engine 28 % CPU, 48 MiB; broker 85 % CPU |
+| w3-200 | 104000 | 127993 | 93600: pass, p99 62.5 ms, loss 0.00 % | 56.6 / 55.2 / 55.8 ms | 4.541 / 8.132 s | engine 27 % CPU, 42 MiB; broker 82 % CPU |
+| w4-200 | 240000 | 242491 | 216000: pass, p99 3053.6 ms, loss 0.00 % | 2756.6 / 2527.2 / 2439.2 ms | 4.602 / 9.355 s | engine 31 % CPU, 58 MiB; broker 90 % CPU |
+| w5-200 | 96000 | 11110 | 86400: pass, p99 53.5 ms, loss 0.00 % | 51.7 / 52.7 / 53.0 ms | 4.553 / 8.101 s | engine 22 % CPU, 43 MiB; broker 81 % CPU |
+
+- Broker down 10 s at 60000 msg/s: loss 66.930 %, p99 56 ms
+- Engine restart at 60000 msg/s: loss 33.779 %, p99 56 ms
+- Idle footprint (60 s): 0.5 % CPU, 149 MiB
+
+### RisingWave 3.1.2, stack B
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 0 | 22495 | — | — / — / — ms | 6.861 / 14.43 s | no data |
+| w1-200 | 0 | 25480 | — | — / — / — ms | 9.515 / 17.079 s | no data |
+| w2-200 | 0 | 3192 | — | — / — / — ms | 6.829 / 10.377 s | no data |
+| w3-200 | 0 | 25882 | — | — / — / — ms | 6.877 / 14.439 s | no data |
+| w4-200 | 0 | 16728 | — | — / — / — ms | 6.873 / 14.441 s | no data |
+| w5-200 | 0 | 2005 | — | — / — / — ms | 6.843 / 10.391 s | no data |
+- Idle footprint (60 s): 1.3 % CPU, 306 MiB
+
+### reKuiper 2026.12.1, split brokers (input and output on separate Mosquitto nodes)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 135000 | 149995 | 121500: pass, p99 29.7 ms, loss 0.00 % | 3.3 / 2.7 / 16.3 ms | 6.813 / 10.359 s | engine 151 % CPU, 30 MiB; broker in 87 % CPU, broker out 61 % CPU |
+| w1-200 | 166250 | 174994 | 149625: pass, p99 19.3 ms, loss 0.00 % | 7.7 / 5.3 / 10.4 ms | 6.913 / 10.461 s | engine 124 % CPU, 18 MiB; broker in 67 % CPU, broker out 65 % CPU |
+| w3-200 | 199218 | 234355 | 179296: pass, p99 17.1 ms, loss 0.00 % | 8.0 / 5.6 / 11.0 ms | 6.453 / 10.0 s | engine 132 % CPU, 15 MiB; broker in 79 % CPU, broker out 65 % CPU |
+| w5-200 | 112000 | 12465 | 100800: pass, p99 13.8 ms, loss 0.00 % | 3.2 / 4.0 / 4.1 ms | 6.546 / 10.092 s | engine 41 % CPU, 10 MiB; broker in 83 % CPU, broker out 16 % CPU |
+
+- Broker down 10 s at 83125 msg/s: loss 5.897 %, p99 7242 ms
+- Engine restart at 83125 msg/s: loss 0.239 %, p99 5 ms
+- Idle footprint (60 s): 0.1 % CPU, 11 MiB
+
+### Arroyo 0.16.0, split brokers (input and output on separate Mosquitto nodes)
+
+| case | highest sustainable (msg/s) | peak delivered (msg/s) | hold 90 % | latency p99 at 25 / 50 / 75 % | startup deployed / first result | resources during hold |
+|---|---|---|---|---|---|---|
+| w1-1000 | 156250 | 195305 | 140625: pass, p99 71.2 ms, loss 0.00 % | 54.5 / 59.3 / 65.3 ms | 4.867 / 8.453 s | engine 80 % CPU, 123 MiB; broker in 72 % CPU, broker out 69 % CPU |
+| w1-200 | 222656 | 234367 | 200390: pass, p99 66.9 ms, loss 0.00 % | 55.1 / 56.9 / 60.0 ms | 4.451 / 8.04 s | engine 65 % CPU, 56 MiB; broker in 88 % CPU, broker out 80 % CPU |
+| w3-200 | 215820 | 253895 | 194238: pass, p99 61.9 ms, loss 0.00 % | 54.9 / 56.1 / 58.0 ms | 4.555 / 8.142 s | engine 58 % CPU, 50 MiB; broker in 82 % CPU, broker out 68 % CPU |
+| w5-200 | 114000 | 11903 | 102600: pass, p99 54.5 ms, loss 0.00 % | 51.8 / 52.9 / 53.4 ms | 4.558 / 8.103 s | engine 24 % CPU, 44 MiB; broker in 85 % CPU, broker out 8 % CPU |
+
+- Broker down 10 s at 111328 msg/s: loss 66.882 %, p99 57 ms
+- Engine restart at 111328 msg/s: loss 33.764 %, p99 57 ms
+- Idle footprint (60 s): 0.4 % CPU, 36 MiB
+
+### reKuiper resource rerun at fixed rates (R3, stack A)
+
+| case | step | rate | p99 | loss | engine CPU / memory | broker CPU |
+|---|---|---|---|---|---|---|
+| w1-1000 | 90 % | 86400 | 14.6 ms | 0.000 % | 82 % / 16 MiB | 82 % |
+| w1-1000 | 25 % | 24000 | 3.6 ms | 0.000 % | 33 % / 14 MiB | 31 % |
+| w1-1000 | 50 % | 48000 | 2.2 ms | 0.000 % | 66 % / 12 MiB | 50 % |
+| w1-1000 | 75 % | 72000 | 5.7 ms | 0.000 % | 67 % / 13 MiB | 76 % |
+| w2-200 | 90 % | 201600 | 9.8 ms | 0.000 % | 54 % / 11 MiB | 87 % |
+| w2-200 | 25 % | 56000 | 12.1 ms | 0.000 % | 20 % / 11 MiB | 28 % |
+| w2-200 | 50 % | 112000 | 8.0 ms | 0.000 % | 32 % / 11 MiB | 47 % |
+| w2-200 | 75 % | 168000 | 6.4 ms | 0.000 % | 45 % / 11 MiB | 70 % |
+| w3-200 | 90 % | 108000 | 13.9 ms | 0.000 % | 77 % / 12 MiB | 82 % |
+| w3-200 | 25 % | 30000 | 10.9 ms | 0.000 % | 25 % / 12 MiB | 27 % |
+| w3-200 | 50 % | 60000 | 6.8 ms | 0.000 % | 41 % / 11 MiB | 45 % |
+| w3-200 | 75 % | 90000 | 6.7 ms | 0.000 % | 61 % / 12 MiB | 66 % |
+| w4-200 | 90 % | 230400 | 261.5 ms | 0.000 % | 81 % / 43 MiB | 89 % |
+| w4-200 | 25 % | 64000 | 495.1 ms | 0.000 % | 41 % / 42 MiB | 40 % |
+| w4-200 | 50 % | 128000 | 455.2 ms | 0.000 % | 50 % / 36 MiB | 47 % |
+| w4-200 | 75 % | 192000 | 440.6 ms | 0.000 % | 70 % / 42 MiB | 70 % |

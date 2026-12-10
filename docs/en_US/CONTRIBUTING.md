@@ -30,7 +30,7 @@ Do **not** report security vulnerabilities in public GitHub issues.
 Report security vulnerabilities privately to the **I-Dacs Labs Security Team**:
 - Email: **[measure@i-dacs.com](mailto:measure@i-dacs.com)**
 - Subject: `[SECURITY] rekuiper vulnerability report`
-- Review [SECURITY.md](../../SECURITY.md) for full disclosure details.
+- Review [SECURITY.md](https://github.com/Indus-Stack/rekuiper/blob/main/SECURITY.md) for full disclosure details.
 
 ---
 
@@ -252,7 +252,7 @@ RUST_LOG=debug ./target/release/kuiperd --etc etc
 ## Licensing
 
 `rekuiper` is dual-licensed under:
-- **Apache License, Version 2.0** ([LICENSE-APACHE](../../LICENSE-APACHE))
-- **MIT License** ([LICENSE-MIT](../../LICENSE-MIT))
+- **Apache License, Version 2.0** ([LICENSE-APACHE](https://github.com/Indus-Stack/rekuiper/blob/main/LICENSE-APACHE))
+- **MIT License** ([LICENSE-MIT](https://github.com/Indus-Stack/rekuiper/blob/main/LICENSE-MIT))
 
 By contributing to `rekuiper`, you agree that your contributions will be licensed under these terms.

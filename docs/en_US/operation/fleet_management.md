@@ -13,7 +13,7 @@ Edge gateways initiate outbound WebSocket connections to `/fleet/ws` on the Cont
 - **Stream 0 (Control & Telemetry):** Carries bidirectional JSON frames. The Control Plane dispatches commands (`ApplySnapshot`, `Rollback`, `GetStatus`) using a FIFO response queue so concurrent commands resolve deterministically. Each active session receives a monotonic connection identifier (`conn_id`) so delayed cleanup from a previous socket never disconnects a newer session. Edge agents send periodic heartbeats (CPU, memory, rule count, DLQ alerts, and active snapshot integrity hashes).
 - **Streams 1..N (Remote Proxy Channels):** Tunnel HTTP requests on-demand from the Control Plane (`/api/v1/fleet/devices/:id/proxy/*` or `/fleet/devices/:id/proxy/*`) into the local Axum router of the target edge gateway.
 
-![Rekuiper Fleet Control Plane Multiplexing Architecture](/diagrams/fleet_control_plane.svg)
+![Rekuiper Fleet Control Plane Multiplexing Architecture](../public/diagrams/fleet_control_plane.svg)
 
 ---
 
