@@ -554,6 +554,42 @@ pub(crate) fn mqtt_options(config: &MqttConfig) -> Result<MqttOptions> {
     Ok(opts)
 }
 
+/// A recently healthy route needs to resubscribe before publishers drain their
+/// buffered QoS 0 inputs. Stagger short retries per connection, then revert
+/// to the normal interval if the endpoint stays unavailable.
+struct MqttReconnect {
+    established: bool,
+    first_error: Option<std::time::Instant>,
+    short_delay: std::time::Duration,
+}
+
+impl MqttReconnect {
+    fn new() -> Self {
+        use std::hash::{BuildHasher, RandomState};
+        let jitter_ms = RandomState::new().hash_one(()) % 25;
+        Self {
+            established: false,
+            first_error: None,
+            short_delay: std::time::Duration::from_millis(25 + jitter_ms),
+        }
+    }
+
+    fn connected(&mut self) {
+        self.established = true;
+        self.first_error = None;
+    }
+
+    fn delay(&mut self, now: std::time::Instant) -> std::time::Duration {
+        if self.established {
+            let since = self.first_error.get_or_insert(now);
+            if now.duration_since(*since) < std::time::Duration::from_secs(30) {
+                return self.short_delay;
+            }
+        }
+        std::time::Duration::from_secs(1)
+    }
+}
+
 /// Drives a sink connection, tracking whether it is currently connected.
 /// Exits once every client handle is dropped (the sink is gone) instead of
 /// reconnecting forever.
@@ -563,15 +599,21 @@ fn spawn_event_loop_driver(
 ) {
     use std::sync::atomic::Ordering::Relaxed;
     tokio::spawn(async move {
+        let mut retry = MqttReconnect::new();
         loop {
             match eventloop.poll().await {
-                Ok(Event::Incoming(Packet::ConnAck(_))) => connected.store(true, Relaxed),
+                Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                    retry.connected();
+                    connected.store(true, Relaxed);
+                }
                 Ok(_) => {}
                 Err(rumqttc::ConnectionError::RequestsDone) => break,
                 Err(e) => {
                     connected.store(false, Relaxed);
-                    tracing::warn!("MQTT event loop error: {}", e);
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    if retry.first_error.is_none() {
+                        tracing::warn!("MQTT event loop error: {}", e);
+                    }
+                    tokio::time::sleep(retry.delay(std::time::Instant::now())).await;
                 }
             }
         }
@@ -1085,6 +1127,7 @@ impl MqttSource {
             if let Some(ref cb) = self.status_callback {
                 cb(&self.config.topic, "mqtt", "connected", None);
             }
+            let mut retry = MqttReconnect::new();
             let mut meta_cache: Option<(String, u8, Value)> = None;
             loop {
                 tokio::select! {
@@ -1132,6 +1175,7 @@ impl MqttSource {
                             // re-subscribe or the source goes silently deaf
                             // after a broker restart.
                             Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                                retry.connected();
                                 if let Some(ref cb) = self.status_callback {
                                     cb(&self.config.topic, "mqtt", "connected", None);
                                 }
@@ -1142,12 +1186,14 @@ impl MqttSource {
                             }
                             Ok(_) => {}
                             Err(e) => {
-                                tracing::warn!("MQTT connection error: {}", e);
-                                if let Some(ref cb) = self.status_callback {
-                                    cb(&self.config.topic, "mqtt", "disconnected", Some(&e.to_string()));
+                                if retry.first_error.is_none() {
+                                    tracing::warn!("MQTT connection error: {}", e);
+                                    if let Some(ref cb) = self.status_callback {
+                                        cb(&self.config.topic, "mqtt", "disconnected", Some(&e.to_string()));
+                                    }
                                 }
                                 if let Some(counters) = self.rule_counters.as_deref() { counters.inc_exceptions(1); }
-                                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                                tokio::time::sleep(retry.delay(std::time::Instant::now())).await;
                             }
                         }
                     }
@@ -1178,6 +1224,7 @@ impl MqttSource {
         let (client, mut eventloop) = AsyncClient::new(opts, 64);
         subscribe_topics(&client, &self.config).await?;
         let mut rows = Vec::new();
+        let mut retry = MqttReconnect::new();
         loop {
             match eventloop.poll().await {
                 Ok(Event::Incoming(Packet::Publish(p))) => {
@@ -1203,17 +1250,43 @@ impl MqttSource {
                 }
                 // See `spawn`: subscriptions die with the connection.
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                    retry.connected();
                     subscribe_topics(&client, &self.config).await?;
                 }
                 Ok(_) => {}
                 Err(e) => {
-                    tracing::warn!("MQTT connection error: {}", e);
+                    if retry.first_error.is_none() {
+                        tracing::warn!("MQTT connection error: {}", e);
+                    }
                     if let Some(counters) = self.rule_counters.as_deref() {
                         counters.inc_exceptions(1);
                     }
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    tokio::time::sleep(retry.delay(std::time::Instant::now())).await;
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod reconnect_tests {
+    use super::MqttReconnect;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn short_retries_require_a_healthy_session_and_expire_after_an_outage() {
+        let mut retry = MqttReconnect::new();
+        let start = Instant::now();
+        assert_eq!(retry.delay(start), Duration::from_secs(1));
+        retry.connected();
+        let short = retry.delay(start);
+        assert!((Duration::from_millis(25)..Duration::from_millis(50)).contains(&short));
+        assert_eq!(retry.delay(start + Duration::from_secs(10)), short);
+        assert_eq!(
+            retry.delay(start + Duration::from_secs(30)),
+            Duration::from_secs(1)
+        );
+        retry.connected();
+        assert_eq!(retry.delay(start + Duration::from_secs(120)), short);
     }
 }
