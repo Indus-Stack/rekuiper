@@ -502,6 +502,13 @@ pub(crate) fn spawn_rule_task(
             rule_id: sink_rule_id.clone(),
             runtimes,
         };
+        // Start the broker handshake while the rule's input connects. Keep
+        // configuration errors on the existing per-action delivery path.
+        for rt in &mut rt_guard.runtimes {
+            if let PreparedAction::Mqtt { config, .. } = &rt.action {
+                rt.mqtt = rekuiper_connectors::MqttSink::new((**config).clone()).ok();
+            }
+        }
         let mut files: Map<std::path::PathBuf, FileBatchWriter> = Map::new();
         let mut ticker = tokio::time::interval(SINK_TICK);
         // First tick fires immediately; consume it so time-flushes align.

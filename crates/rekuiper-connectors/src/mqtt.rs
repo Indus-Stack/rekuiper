@@ -590,13 +590,16 @@ impl MqttReconnect {
     }
 }
 
+#[derive(Default)]
+struct SinkConnection {
+    online: std::sync::atomic::AtomicBool,
+    connack: tokio::sync::Notify,
+}
+
 /// Drives a sink connection, tracking whether it is currently connected.
 /// Exits once every client handle is dropped (the sink is gone) instead of
 /// reconnecting forever.
-fn spawn_event_loop_driver(
-    mut eventloop: rumqttc::EventLoop,
-    connected: Arc<std::sync::atomic::AtomicBool>,
-) {
+fn spawn_event_loop_driver(mut eventloop: rumqttc::EventLoop, connected: Arc<SinkConnection>) {
     use std::sync::atomic::Ordering::Relaxed;
     tokio::spawn(async move {
         let mut retry = MqttReconnect::new();
@@ -604,12 +607,18 @@ fn spawn_event_loop_driver(
             match eventloop.poll().await {
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
                     retry.connected();
-                    connected.store(true, Relaxed);
+                    connected
+                        .online
+                        .store(true, std::sync::atomic::Ordering::Release);
+                    connected.connack.notify_waiters();
                 }
                 Ok(_) => {}
                 Err(rumqttc::ConnectionError::RequestsDone) => break,
                 Err(e) => {
-                    connected.store(false, Relaxed);
+                    connected.online.store(false, Relaxed);
+                    if Arc::strong_count(&connected) == 1 {
+                        break;
+                    }
                     if retry.first_error.is_none() {
                         tracing::warn!("MQTT event loop error: {}", e);
                     }
@@ -617,7 +626,7 @@ fn spawn_event_loop_driver(
                 }
             }
         }
-        connected.store(false, Relaxed);
+        connected.online.store(false, Relaxed);
     });
 }
 
@@ -632,7 +641,7 @@ const MQTT_SINK_CONNECT_GRACE: std::time::Duration = std::time::Duration::from_s
 pub struct MqttSink {
     pub config: MqttConfig,
     client: AsyncClient,
-    connected: Arc<std::sync::atomic::AtomicBool>,
+    connected: Arc<SinkConnection>,
     created: std::time::Instant,
 }
 
@@ -640,7 +649,7 @@ impl MqttSink {
     pub fn new(config: MqttConfig) -> Result<Self> {
         let opts = mqtt_options(&config)?;
         let (client, eventloop) = AsyncClient::new(opts, MQTT_SINK_REQUEST_CAPACITY);
-        let connected = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let connected = Arc::new(SinkConnection::default());
         spawn_event_loop_driver(eventloop, connected.clone());
         Ok(Self {
             config,
@@ -655,19 +664,31 @@ impl MqttSink {
     }
 
     pub fn is_connected(&self) -> bool {
-        self.connected.load(std::sync::atomic::Ordering::Relaxed)
+        self.connected
+            .online
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// A fresh sink waits briefly for its first connection; afterwards a
     /// disconnected sink fails immediately.
     async fn ensure_connected(&self) -> Result<()> {
-        while !self.is_connected() {
-            if self.created.elapsed() >= MQTT_SINK_CONNECT_GRACE {
+        if self.is_connected() {
+            return Ok(());
+        }
+        let deadline = tokio::time::Instant::from_std(self.created + MQTT_SINK_CONNECT_GRACE);
+        loop {
+            // Register before checking to catch a CONNACK arriving between
+            // the check and the await, including for concurrent first sends.
+            let connected = self.connected.connack.notified();
+            if self.is_connected() {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline
+                || tokio::time::timeout_at(deadline, connected).await.is_err()
+            {
                 bail!("MQTT sink is not connected to {}", self.config.server);
             }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        Ok(())
     }
 }
 
