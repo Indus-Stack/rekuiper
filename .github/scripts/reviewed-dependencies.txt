@@ -1,0 +1,25 @@
+# Parent followed by its allowed children on paths to excepted packages.
+# Release versions may change for workspace members. Check third-party
+# versions and reverse paths again before expanding this list.
+rule-engine kuiperd
+ruleengine kuiperd
+kuiperd rekuiper-server
+rekuiper-server rekuiper-connectors rumqttc@0.25.1
+rekuiper-connectors arrow@60.2.0 parquet@60.2.0 rskafka@0.6.0 rumqttc@0.25.1
+
+# MQTT TLS (#68)
+rumqttc@0.25.1 rustls-pemfile@2.2.0 rustls-webpki@0.102.8
+
+# Chrono (#66)
+rskafka@0.6.0 chrono@0.4.45
+parquet@60.2.0 arrow-array@60.2.0 arrow-ipc@60.2.0 arrow-select@60.2.0 chrono@0.4.45
+arrow@60.2.0 arrow-arith@60.2.0 arrow-array@60.2.0 arrow-cast@60.2.0 arrow-ord@60.2.0 arrow-row@60.2.0 arrow-select@60.2.0 arrow-string@60.2.0
+arrow-arith@60.2.0 arrow-array@60.2.0 chrono@0.4.45
+arrow-array@60.2.0 chrono@0.4.45
+arrow-cast@60.2.0 arrow-array@60.2.0 arrow-ord@60.2.0 arrow-select@60.2.0 chrono@0.4.45
+arrow-cmp@60.2.0 arrow-array@60.2.0
+arrow-ipc@60.2.0 arrow-array@60.2.0 arrow-select@60.2.0
+arrow-ord@60.2.0 arrow-array@60.2.0 arrow-cmp@60.2.0 arrow-select@60.2.0
+arrow-row@60.2.0 arrow-array@60.2.0
+arrow-select@60.2.0 arrow-array@60.2.0 arrow-cmp@60.2.0
+arrow-string@60.2.0 arrow-array@60.2.0 arrow-select@60.2.0

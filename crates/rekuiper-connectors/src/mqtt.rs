@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use rekuiper_core::model::{RecordMeta, StreamRecord};
 use rekuiper_core::{RuleCounters, StreamSender};
+use rumqttc::tokio_rustls::rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -166,7 +167,7 @@ pub enum PayloadFormat {
     /// UTF-8 payloads (ESPHome states such as `23.5` or `ON`) as text,
     /// other bytes as base64.
     Binary,
-    /// Delimited text mapped onto the stream columns (or `col0`, `col1`, …).
+    /// Delimited text mapped onto the stream columns (or `col0`, `col1`, â€¦).
     Delimited(DelimitedCodec),
     /// Protobuf message resolved from the stream `SCHEMAID`.
     Protobuf(Arc<ProtoMessage>),
@@ -332,29 +333,16 @@ fn load_pem_bytes(raw: Option<&str>, path: Option<&str>, kind: &str) -> Result<O
 fn parse_client_cert_and_key(
     cert_bytes: &[u8],
     key_bytes: &[u8],
-) -> Result<(
-    Vec<rumqttc::tokio_rustls::rustls::pki_types::CertificateDer<'static>>,
-    rumqttc::tokio_rustls::rustls::pki_types::PrivateKeyDer<'static>,
-)> {
-    let certs: Vec<_> = rustls_pemfile::certs(&mut std::io::Cursor::new(cert_bytes))
+) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
+    let certs: Vec<_> = CertificateDer::pem_slice_iter(cert_bytes)
         .collect::<Result<Vec<_>, _>>()
         .context("Failed to parse client certificate PEM")?;
     if certs.is_empty() {
         bail!("No valid client certificate found in PEM data");
     }
 
-    let mut cursor = std::io::Cursor::new(key_bytes);
-    let key = loop {
-        match rustls_pemfile::read_one(&mut cursor).context("Failed to read private key PEM")? {
-            Some(rustls_pemfile::Item::Sec1Key(k)) => break k.into(),
-            Some(rustls_pemfile::Item::Pkcs1Key(k)) => break k.into(),
-            Some(rustls_pemfile::Item::Pkcs8Key(k)) => break k.into(),
-            None => {
-                bail!("No valid private key found in PEM data (supported formats: SEC1, PKCS#1, PKCS#8)")
-            }
-            _ => {}
-        }
-    };
+    let key = PrivateKeyDer::from_pem_slice(key_bytes)
+        .context("Failed to read private key PEM (supported formats: SEC1, PKCS#1, PKCS#8)")?;
 
     Ok((certs, key))
 }
@@ -364,7 +352,7 @@ fn build_root_cert_store(
 ) -> Result<rumqttc::tokio_rustls::rustls::RootCertStore> {
     let mut root_store = rumqttc::tokio_rustls::rustls::RootCertStore::empty();
     if let Some(ca) = ca_bytes {
-        let certs: Vec<_> = rustls_pemfile::certs(&mut std::io::Cursor::new(ca))
+        let certs: Vec<_> = CertificateDer::pem_slice_iter(ca)
             .collect::<Result<Vec<_>, _>>()
             .context("Failed to parse root CA PEM")?;
         if certs.is_empty() {
@@ -376,14 +364,8 @@ fn build_root_cert_store(
                 .context("Failed to add CA certificate to root store")?;
         }
     } else {
-        let mut loaded = 0;
-        if let Ok(certs) = rustls_native_certs::load_native_certs() {
-            for cert in certs {
-                if root_store.add(cert).is_ok() {
-                    loaded += 1;
-                }
-            }
-        }
+        let native = rustls_native_certs::load_native_certs();
+        let (loaded, _) = root_store.add_parsable_certificates(native.certs);
         if loaded == 0 {
             root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         }
@@ -590,13 +572,16 @@ impl MqttReconnect {
     }
 }
 
+#[derive(Default)]
+struct SinkConnection {
+    online: std::sync::atomic::AtomicBool,
+    connack: tokio::sync::Notify,
+}
+
 /// Drives a sink connection, tracking whether it is currently connected.
 /// Exits once every client handle is dropped (the sink is gone) instead of
 /// reconnecting forever.
-fn spawn_event_loop_driver(
-    mut eventloop: rumqttc::EventLoop,
-    connected: Arc<std::sync::atomic::AtomicBool>,
-) {
+fn spawn_event_loop_driver(mut eventloop: rumqttc::EventLoop, connected: Arc<SinkConnection>) {
     use std::sync::atomic::Ordering::Relaxed;
     tokio::spawn(async move {
         let mut retry = MqttReconnect::new();
@@ -604,12 +589,18 @@ fn spawn_event_loop_driver(
             match eventloop.poll().await {
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
                     retry.connected();
-                    connected.store(true, Relaxed);
+                    connected
+                        .online
+                        .store(true, std::sync::atomic::Ordering::Release);
+                    connected.connack.notify_waiters();
                 }
                 Ok(_) => {}
                 Err(rumqttc::ConnectionError::RequestsDone) => break,
                 Err(e) => {
-                    connected.store(false, Relaxed);
+                    connected.online.store(false, Relaxed);
+                    if Arc::strong_count(&connected) == 1 {
+                        break;
+                    }
                     if retry.first_error.is_none() {
                         tracing::warn!("MQTT event loop error: {}", e);
                     }
@@ -617,7 +608,7 @@ fn spawn_event_loop_driver(
                 }
             }
         }
-        connected.store(false, Relaxed);
+        connected.online.store(false, Relaxed);
     });
 }
 
@@ -632,7 +623,7 @@ const MQTT_SINK_CONNECT_GRACE: std::time::Duration = std::time::Duration::from_s
 pub struct MqttSink {
     pub config: MqttConfig,
     client: AsyncClient,
-    connected: Arc<std::sync::atomic::AtomicBool>,
+    connected: Arc<SinkConnection>,
     created: std::time::Instant,
 }
 
@@ -640,7 +631,7 @@ impl MqttSink {
     pub fn new(config: MqttConfig) -> Result<Self> {
         let opts = mqtt_options(&config)?;
         let (client, eventloop) = AsyncClient::new(opts, MQTT_SINK_REQUEST_CAPACITY);
-        let connected = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let connected = Arc::new(SinkConnection::default());
         spawn_event_loop_driver(eventloop, connected.clone());
         Ok(Self {
             config,
@@ -655,19 +646,31 @@ impl MqttSink {
     }
 
     pub fn is_connected(&self) -> bool {
-        self.connected.load(std::sync::atomic::Ordering::Relaxed)
+        self.connected
+            .online
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// A fresh sink waits briefly for its first connection; afterwards a
     /// disconnected sink fails immediately.
     async fn ensure_connected(&self) -> Result<()> {
-        while !self.is_connected() {
-            if self.created.elapsed() >= MQTT_SINK_CONNECT_GRACE {
+        if self.is_connected() {
+            return Ok(());
+        }
+        let deadline = tokio::time::Instant::from_std(self.created + MQTT_SINK_CONNECT_GRACE);
+        loop {
+            // Register before checking to catch a CONNACK arriving between
+            // the check and the await, including for concurrent first sends.
+            let connected = self.connected.connack.notified();
+            if self.is_connected() {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline
+                || tokio::time::timeout_at(deadline, connected).await.is_err()
+            {
                 bail!("MQTT sink is not connected to {}", self.config.server);
             }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        Ok(())
     }
 }
 

@@ -31,8 +31,7 @@ sqlx = { workspace = true }
 base64 = { workspace = true }
 rekuiper-core = { workspace = true }
 uuid = { workspace = true }
-rustls-pemfile = "2.2"
-rustls-native-certs = "0.7"
+rustls-native-certs = "0.8"
 webpki-roots = "0.26"
 parquet = { version = "60.2", default-features = false, features = ["arrow", "snap"] }
 arrow = { version = "60.2", default-features = false }

@@ -67,6 +67,48 @@ def check_chrono_edges(metadata, consumer=False):
                 raise SystemExit(f"Unexpected dependency edge {parent} -> {name}")
 
 
+def check_reviewed_paths(metadata):
+    """Only permit the reviewed paths to the crates covered by #66 and #68."""
+    packages = {p["id"]: p for p in metadata["packages"]}
+    parents = {}
+    for node in metadata["resolve"]["nodes"]:
+        for child in node["dependencies"]:
+            parents.setdefault(child, set()).add(node["id"])
+
+    def label(key):
+        package = packages[key]
+        if package["source"] is None:
+            return package["name"]
+        return f"{package['name']}@{package['version']}"
+
+    # Keep the maintained WebPKI line outside the legacy MQTT exception.
+    pending = [
+        key for key, p in packages.items()
+        if p["name"] in {"chrono", "rustls-pemfile"}
+        or (p["name"] == "rustls-webpki" and p["version"].startswith("0.102."))
+    ]
+    policy = Path(__file__).with_name("reviewed-dependencies.txt")
+    allowed = set()
+    for line in policy.read_text(encoding="utf-8").splitlines():
+        if fields := line.partition("#")[0].split():
+            allowed.update((fields[0], child) for child in fields[1:])
+
+    visited = set()
+    while pending:
+        child = pending.pop()
+        if child in visited:
+            continue
+        visited.add(child)
+        for parent in parents.get(child, ()):
+            edge = label(parent), label(child)
+            if edge not in allowed:
+                raise SystemExit(
+                    f"Unreviewed advisory dependency path: {edge[0]} -> {edge[1]}. "
+                    "Review the exception scope in #66 or #68 before updating the policy."
+                )
+            pending.append(parent)
+
+
 def metadata(root, locked=True):
     command = ["cargo", "metadata", "--format-version", "1"]
     if locked:
@@ -163,7 +205,9 @@ def main():
             with open(summary, "a", encoding="utf-8") as file:
                 file.writelines(f"- {error}\n" for error in errors)
     if args.profile == "workspace":
-        check_chrono_edges(metadata(root))
+        graph = metadata(root)
+        check_chrono_edges(graph)
+        check_reviewed_paths(graph)
     return audit(root, args.offline) or bool(errors)
 
 

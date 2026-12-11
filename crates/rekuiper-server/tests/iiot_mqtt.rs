@@ -129,6 +129,37 @@ async fn wait_rows(path: &std::path::Path, done: impl Fn(&[Value]) -> bool) -> V
 }
 
 #[tokio::test]
+async fn mqtt_action_connects_before_any_input() {
+    use tokio::io::AsyncReadExt;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let destination = format!("tcp://{}", listener.local_addr().unwrap());
+    let base = spawn_server().await;
+    let client = reqwest::Client::new();
+    let stream = unique("cold");
+    post(
+        &client,
+        format!("{base}/streams"),
+        json!({"sql": format!("CREATE STREAM {stream} () WITH (TYPE=\"memory\", DATASOURCE=\"{stream}\")")}),
+    )
+    .await;
+    post(
+        &client,
+        format!("{base}/rules"),
+        json!({"id": stream, "sql": format!("SELECT * FROM {stream}"),
+            "actions": [{"mqtt": {"server": destination, "topic": "out"}}]}),
+    )
+    .await;
+    let packet_type = tokio::time::timeout(Duration::from_secs(5), async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        socket.read_u8().await.unwrap()
+    })
+    .await
+    .expect("MQTT action should connect before the stream receives input");
+    assert_eq!(packet_type, 0x10, "expected MQTT CONNECT");
+}
+
+#[tokio::test]
 async fn esphome_binary_payload_with_topic_metadata() {
     let Some(server) = broker().await else { return };
     let base = spawn_server().await;
