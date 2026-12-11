@@ -6,12 +6,11 @@ use rekuiper_core::model::StreamRecord;
 use serde_json::json;
 use std::collections::HashMap;
 use std::fs;
-use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use tokio_rustls::rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use tokio_rustls::rustls::server::WebPkiClientVerifier;
 use tokio_rustls::rustls::{RootCertStore, ServerConfig};
 use tokio_rustls::TlsAcceptor;
@@ -29,30 +28,17 @@ fn fixture_str(name: &str) -> String {
 
 fn load_certs(name: &str) -> Vec<CertificateDer<'static>> {
     let data = fs::read(fixture_path(name)).unwrap();
-    rustls_pemfile::certs(&mut Cursor::new(data))
+    CertificateDer::pem_slice_iter(&data)
         .collect::<Result<Vec<_>, _>>()
         .unwrap()
 }
 
 fn load_key(name: &str) -> PrivateKeyDer<'static> {
     let data = fs::read(fixture_path(name)).unwrap();
-    let mut cursor = Cursor::new(data);
-    loop {
-        match rustls_pemfile::read_one(&mut cursor).unwrap() {
-            Some(rustls_pemfile::Item::Sec1Key(k)) => return k.into(),
-            Some(rustls_pemfile::Item::Pkcs1Key(k)) => return k.into(),
-            Some(rustls_pemfile::Item::Pkcs8Key(k)) => return k.into(),
-            None => panic!("no key found in {}", name),
-            _ => {}
-        }
-    }
+    PrivateKeyDer::from_pem_slice(&data).unwrap()
 }
 
-async fn start_mock_tls_broker(
-    cert_name: &str,
-    key_name: &str,
-    client_ca_name: Option<&str>,
-) -> (u16, tokio::sync::oneshot::Sender<()>) {
+fn tls_acceptor(cert_name: &str, key_name: &str, client_ca_name: Option<&str>) -> TlsAcceptor {
     let certs = load_certs(cert_name);
     let key = load_key(key_name);
 
@@ -76,7 +62,15 @@ async fn start_mock_tls_broker(
             .unwrap()
     };
 
-    let acceptor = TlsAcceptor::from(Arc::new(server_config));
+    TlsAcceptor::from(Arc::new(server_config))
+}
+
+async fn start_mock_tls_broker(
+    cert_name: &str,
+    key_name: &str,
+    client_ca_name: Option<&str>,
+) -> (u16, tokio::sync::oneshot::Sender<()>) {
+    let acceptor = tls_acceptor(cert_name, key_name, client_ca_name);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
@@ -221,6 +215,65 @@ async fn test_mqtt_tls_insecure_skip_verify_bypasses_mismatch() {
         "Expected send to succeed when insecure_skip_verify is true, got: {:?}",
         res
     );
+}
+
+// Isolate the platform trust settings from other concurrently running tests.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn test_mqtt_tls_native_roots_and_reconnect() {
+    use std::time::Duration;
+
+    let ca = fixture_path("ca1.crt");
+    if std::env::var_os("SSL_CERT_FILE").as_deref() != Some(ca.as_os_str()) {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "test_mqtt_tls_native_roots_and_reconnect"])
+            .env("SSL_CERT_FILE", ca)
+            .env_remove("SSL_CERT_DIR")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+
+    let acceptor = tls_acceptor(
+        "server_localhost.crt",
+        "server_localhost.key",
+        Some("ca1.crt"),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let sink = MqttSink::new(MqttConfig {
+        server: format!("ssl://{}", listener.local_addr().unwrap()),
+        topic: "devices/telemetry".into(),
+        certification_path: Some(fixture_str("client.crt")),
+        private_key_path: Some(fixture_str("client.key")),
+        ..Default::default()
+    })
+    .unwrap();
+
+    // Drop the first TLS session after a publish. Only another authenticated
+    // handshake and an on-wire publish can satisfy the second iteration.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        for _ in 0..2 {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut tls = acceptor.accept(stream).await.unwrap();
+            assert_eq!(tls.read_u8().await.unwrap(), 0x10);
+            let mut len = 0;
+            for shift in [0, 7, 14, 21] {
+                let byte = tls.read_u8().await.unwrap();
+                len |= usize::from(byte & 0x7f) << shift;
+                if byte & 0x80 == 0 {
+                    break;
+                }
+            }
+            assert!(len < 4096);
+            tls.read_exact(&mut vec![0; len]).await.unwrap();
+            tls.write_all(&[0x20, 0x02, 0x00, 0x00]).await.unwrap();
+            sink.send(&sample_record()).await.unwrap();
+            assert_eq!(tls.read_u8().await.unwrap() >> 4, 3);
+        }
+    })
+    .await
+    .expect("expected a publish after mTLS reconnect");
 }
 
 #[tokio::test]
