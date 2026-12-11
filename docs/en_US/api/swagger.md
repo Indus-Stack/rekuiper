@@ -14,7 +14,7 @@ description: Interactive OpenAPI 3.0 explorer for rekuiper REST Management API. 
   <a href="/openapi.json" download target="_blank" style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; background: var(--vp-c-bg-alt); border: 1px solid var(--vp-c-border); color: var(--vp-c-text-1); font-weight: 600; text-decoration: none; font-size: 13.5px;">
     Download openapi.json (250 KB)
   </a>
-  <a href="/api/restapi/overview" style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; background: var(--vp-c-bg-alt); border: 1px solid var(--vp-c-border); color: var(--vp-c-text-1); font-weight: 600; text-decoration: none; font-size: 13.5px;">
+  <a href="https://rekuiper.indramqtt.com/api/restapi/overview.html" style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; background: var(--vp-c-bg-alt); border: 1px solid var(--vp-c-border); color: var(--vp-c-text-1); font-weight: 600; text-decoration: none; font-size: 13.5px;">
     Browse REST API Chapter
   </a>
 </div>

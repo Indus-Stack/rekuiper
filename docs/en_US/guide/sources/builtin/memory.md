@@ -46,7 +46,7 @@ Specify the `KEY` property to define the primary key column for the in-memory in
 
 - **Rule Independence**: Memory lookup tables exist independently of rule lifecycles. Modifying or deleting rules does not clear table state.
 - **Shared Memory State**: Multiple rules that query the same topic and key pair access identical in-memory datasets.
-- **Updatable Sink Integration**: Upstream rules update the lookup table dynamically using an [Updatable Memory Sink](../../sinks/builtin/memory.md#updatable-sink).
+- **Updatable Sink Integration**: Upstream rules update the lookup table dynamically using an [Updatable Memory Sink](../../sinks/builtin/memory.md#updatable-memory-sinks).
 - **Inter-Rule Pipelining**: Upstream rules store intermediate state in memory topics, while downstream rules join with that state to make real-time decisions.
 
 ## Memory Topics and Wildcards

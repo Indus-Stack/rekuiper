@@ -15,4 +15,4 @@ You can use multiple-column functions only in the `SELECT` clause of a query.
 changed_cols(prefix, ignoreNull, colA, colB)
 ```
 
-Returns columns whose values changed since the previous execution, with names prepended by `prefix`. Refer to [changed_cols](./analytic_functions.md#changed_cols) for complete reference details and examples.
+Returns columns whose values changed since the previous execution, with names prepended by `prefix`. Refer to [changed_cols](./analytic_functions.md#changed-cols) for complete reference details and examples.

@@ -207,4 +207,4 @@ client.close()
 
 The resulting chart visualizes user travel velocities:
 
-![Public Data Velocity Chart](/diagrams/public_data_velocity_chart.svg)
+![Public Data Velocity Chart](../public/diagrams/public_data_velocity_chart.svg)

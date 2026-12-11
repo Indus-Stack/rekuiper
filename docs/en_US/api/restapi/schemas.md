@@ -52,7 +52,7 @@ test.zip/
     └── config.json
 ```
 
-- `soFile`: The compiled static plugin shared library for custom formats. Refer to [Serialization Format Extensions](../../guide/serialization/serialization.md#format-extension).
+- `soFile`: The compiled static plugin shared library for custom formats.
 
 ## Upload a Schema File
 

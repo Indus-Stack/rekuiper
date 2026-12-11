@@ -140,7 +140,7 @@ rekuiper includes an embedded web console and an interactive OpenAPI 3.0 interfa
 - **Embedded Web Console**: Open `http://localhost:9081/ui` to monitor live throughput, active rules, and Dead-Letter Queue (DLQ) errors.
 - **Interactive OpenAPI Explorer**: Open `http://localhost:9081/api-docs` (or load `http://localhost:9081/openapi.json`) to test REST endpoints and validate SQL rules.
 
-For a complete walkthrough with screenshots, see [Management with the Interactive OpenAPI / Swagger UI](getting_started.md#5-method-c-management-with-the-interactive-openapi-swagger-ui).
+For a complete walkthrough with screenshots, see [Management with the Interactive OpenAPI / Swagger UI](getting_started.md#_5-method-c-management-with-the-interactive-openapi-swagger-ui).
 
 
 ---

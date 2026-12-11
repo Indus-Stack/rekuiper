@@ -178,4 +178,4 @@ rekuiper metrics integrate seamlessly into Grafana for real-time operational mon
 3. **Upload Template**: Upload the rekuiper Grafana dashboard JSON template from the release bundle or paste the template contents and click **Import**.
 4. **Monitor Rule Telemetry**: View real-time rule health states (`kuiper_rule_status`), throughput rates (`kuiper_sink_records_out_total`), execution latencies, and buffer queue depths.
 
-![rekuiper Prometheus and Grafana Observability Dashboard](/diagrams/prometheus_grafana_dashboard.svg)
+![rekuiper Prometheus and Grafana Observability Dashboard](../../public/diagrams/prometheus_grafana_dashboard.svg)

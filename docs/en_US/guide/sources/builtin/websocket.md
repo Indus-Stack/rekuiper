@@ -31,7 +31,7 @@ CREATE STREAM demo () WITH (CONF_KEY = "default", DATASOURCE = "/api/data", TYPE
 
 rekuiper connects to `ws://127.0.0.1:8080/api/data` and consumes incoming messages.
 
-Verify server reachability using the [Connectivity Check API](../../../api/restapi/connection.md#connectivity-check).
+Verify server reachability using the [Connectivity Check API](../../../api/restapi/connection.md#connectivity-health-checks).
 
 ## Mode 2: rekuiper as a WebSocket Server
 

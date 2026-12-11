@@ -77,7 +77,7 @@ SELECT
 
 rekuiper keeps the exact order of columns specified in the `SELECT` clause.
 
-![Deterministic Field Order](/diagrams/deterministic_field_order.svg)
+![Deterministic Field Order](../public/diagrams/deterministic_field_order.svg)
 
 - When you select explicit columns, output JSON fields match the sequence in the query:
 

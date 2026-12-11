@@ -20,7 +20,7 @@ The REST action publishes output messages to a RESTful API endpoint.
 | tlsMinVersion | true | Specifies the minimum TLS protocol version negotiated with the client. Accepted values: `tls1.0`, `tls1.1`, `tls1.2`, and `tls1.3`. Default: `tls1.2`. |
 | renegotiationSupport | true | Controls how the client handles server-initiated renegotiation requests. Supported values: `never`, `once`, or `freely`. Default: `never`. |
 | insecureSkipVerify | true | Controls whether to skip certificate verification. If `true`, certificate verification is skipped. If `false`, certificates are verified. Default: `true`. |
-| oAuth | true | Defines the OAuth authentication flow. For simpler schemes like API keys, configure headers directly without this block. Refer to [OAuth configuration](../../sources/builtin/http_pull.md#OAuth) in the HTTP pull source documentation for more information. |
+| oAuth | true | Defines the OAuth authentication flow. For simpler schemes like API keys, configure headers directly without this block. Refer to [OAuth configuration](../../sources/builtin/http_pull.md#oauth-2-0-authentication) in the HTTP pull source documentation for more information. |
 
 Other common sink properties are supported. Refer to [sink common properties](../overview.md#common-properties) for more information.
 

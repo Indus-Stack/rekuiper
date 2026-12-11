@@ -2,7 +2,7 @@
 
 Streaming data is a continuous sequence of data records generated over time. Stream processing processes records in motion. Unlike batch processing, the engine processes each record immediately upon arrival.
 
-![rekuiper Stream Processing Pipeline](/diagrams/how_it_works.svg)
+![rekuiper Stream Processing Pipeline](../../public/diagrams/how_it_works.svg)
 
 ## Streaming Characteristics
 
@@ -38,5 +38,4 @@ Examples of stateful processing include:
 Manage state through these mechanisms:
 
 - [Windowing](./windowing.md)
-- [State Storage API](../../extension/native/overview.md#state-storage)
 

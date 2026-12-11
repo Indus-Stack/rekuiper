@@ -1,6 +1,6 @@
 crates/
 test/
-deploy/
+/deploy/
 etc/
 .git/
 target/

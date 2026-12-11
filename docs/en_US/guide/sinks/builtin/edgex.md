@@ -14,7 +14,7 @@ The EdgeX action publishes output messages to the EdgeX message bus.
 | protocol | true | The protocol name. Default: `redis`. |
 | host | true | The message bus host address. Default: `localhost`. |
 | port | true | The message bus port number. Default: `6379`. |
-| connectionSelector | true | Reuses a shared EdgeX message bus connection. Refer to [Connection selector](../../sources/builtin/edgex.md#connectionselector). |
+| connectionSelector | true | Reuses a shared EdgeX message bus connection. Refer to [Connection selector](../../sources/builtin/edgex.md#connection-reuse). |
 | topic | true | The static publish topic. To use dynamic topics, leave this property empty and specify `topicPrefix`. Configure only one of `topic` or `topicPrefix`. Default: `application`. |
 | topicPrefix | true | The prefix for dynamic topic generation. The final topic uses the format `$topicPrefix/$profileName/$deviceName/$sourceName`. |
 | contentType | true | The MIME content type of published messages. Default: `application/json`. |
@@ -151,7 +151,7 @@ The following rule publishes query results to a ZeroMQ message bus:
 
 ## Connection Reuse Example
 
-To reuse an existing connection, omit connection properties and configure `connectionSelector`. Refer to [Connection selector](../../sources/builtin/edgex.md#connectionselector).
+To reuse an existing connection, omit connection properties and configure `connectionSelector`. Refer to [Connection selector](../../sources/builtin/edgex.md#connection-reuse).
 
 ```json
 {

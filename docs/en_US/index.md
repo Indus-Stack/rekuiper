@@ -4,7 +4,7 @@ layout: home
 hero:
   name: rekuiper
   text: Process Industrial & IoT Device Data Where It Is Produced.
-  tagline: rekuiper is a single-binary MQTT rule engine and streaming SQL processor written in Rust. It runs on edge gateways between devices and cloud networks—filtering, aggregating, and routing live MQTT, Kafka, Modbus, and OPC-UA telemetry at 1,000,000–2,200,000+ events per second per core.
+  tagline: rekuiper is a single-binary MQTT rule engine and streaming SQL processor written in Rust. It runs on edge gateways between devices and cloud networks—filtering, aggregating, and routing live MQTT, Kafka, Modbus, and OPC-UA telemetry.
   actions:
     - theme: brand
       text: Run the 60-Second Demo
@@ -48,14 +48,14 @@ features:
 
 <div class="metric-grid">
   <div class="metric-card">
-    <div class="metric-value">1,000,000+</div>
-    <div class="metric-label">events/s per core</div>
-    <div class="metric-desc">Continuous SQL stream throughput in 1.0.0-rc5 (50x–100x faster than Go eKuiper).</div>
+    <div class="metric-value">93,600–108,000</div>
+    <div class="metric-label">MQTT messages/s</div>
+    <div class="metric-desc">200-byte pass-through, two-minute holds, one broker.</div>
   </div>
   <div class="metric-card">
-    <div class="metric-value">&lt; 35 MB</div>
-    <div class="metric-label">RAM Footprint</div>
-    <div class="metric-desc">Predictable memory under 1,000 parallel rules with zero GC pauses.</div>
+    <div class="metric-value">2,000</div>
+    <div class="metric-label">Concurrent rules</div>
+    <div class="metric-desc">Highest passing rule count at 10,000 input messages/s in the December test.</div>
   </div>
   <div class="metric-card">
     <div class="metric-value">100%</div>
@@ -71,7 +71,7 @@ features:
 
 ## Where it fits
 
-![Where rekuiper fits: devices and feeds on the left, rekuiper on the gateway in the middle, destinations on the right](/diagrams/where-it-fits.svg)
+![Where rekuiper fits: devices and feeds on the left, rekuiper on the gateway in the middle, destinations on the right](public/diagrams/where-it-fits.svg)
 
 You write a rule in SQL. rekuiper executes the rule on every message when the message arrives. You add, change, and remove rules through a REST API while the engine runs.
 
@@ -94,7 +94,7 @@ docker run -d --name rekuiper -p 127.0.0.1:9081:9081 \
 ```
 
 ::: tip Built-in Web Observability UI
-Open [http://localhost:9081/ui](http://localhost:9081/ui) in your browser and sign in with the management password to inspect live streams, rules, and rule metrics without installing companion containers.
+Open `http://localhost:9081/ui` in your browser and sign in with the management password to inspect live streams, rules, and rule metrics without installing companion containers.
 :::
 
 **2. Register simulated sensor readings (ten events per second).**
@@ -228,30 +228,11 @@ Read more: [Lookup tables](./guide/tables/lookup.md)
 | **You need offline resilience & local sinks:** Disk-backed sink cache (`sink_cache.rs`), Dead-Letter Queues (`dlq.rs`), and direct writes to Parquet, InfluxDB v1/v2, TDengine, IoTDB, or SQL databases. | **You only need stateless log forwarding** without windowed aggregations, stateful joins, or local rule evaluation (use Vector or Telegraf). |
 | **You are building AI-assisted IoT operations:** Native Model Context Protocol (`rekuiper-mcp`) lets AI agents inspect schemas, dry-run SQL rules, and diagnose live pipelines. | **You only need basic protocol passthrough** without filtering, enrichment, or stateful edge computations. |
 
-## Measured on one CPU core
+## December 2026 MQTT benchmark
 
-All tests run on dedicated Linux hardware constrained to **one physical CPU core** and **1 GiB of RAM**.
+Across three runs with one Mosquitto broker, reKuiper 2026.12.1 sustained **93,600–108,000 input messages/s for 120 seconds** with zero observed loss. Each run forwarded 200-byte MQTT messages on a two-vCPU engine.
 
-| Measure | Result | Tested on |
-| :--- | :--- | :---: |
-| **In-process stream throughput (Zero-parse)** | **2,464,711 events/s** (500k in 203 ms, 0 ms drain) | **1.0.0-rc5** |
-| **End-to-end JSON stream throughput** | **1,141,417 events/s** (500k in 438 ms, 0 ms drain) | **1.0.0-rc5** |
-| MQTT network throughput (Single rule) | 150,000 to 200,000 messages/s (0.00% loss) | 0.500 |
-| Concurrent rules on one stream | 1,000 rules (500,000 evaluations/s) | 0.505 |
-| Heap memory under load | 4.4 to 10.2 MiB (Flat plateau, zero GC pauses) | 1.0.0-rc5 |
-| Static binary footprint | ~30 MB (Self-contained, zero external deps) | 1.0.0-rc5 |
-
-::: details Comparison with eKuiper 2.4.1 under the same limits
-| Capability | rekuiper (1.0.0-rc5) | eKuiper 2.4.1 | Performance Delta |
-| :--- | :--- | :--- | :--- |
-| **In-process stream throughput** | **1,000,000+ events/s** | N/A (Embedded runtime only) | Native Rust speed |
-| **Network MQTT throughput** | **150,000 to 200,000 msg/s** | ~20,000 msg/s | **8x to 10x throughput** |
-| **Parallel rule scaling** | **1,000 concurrent rules** | ~100 rules | **10x rule capacity** |
-| **Memory stability** | **4.4 to 10.2 MiB (Flat)** | 15 to 886 MiB (GC spikes) | **Zero GC jitter, no OOM** |
-| **Garbage collection** | **None** (Deterministic ownership) | Present (Stop-the-world sweeps) | Zero tail-latency spikes |
-:::
-
-Method and full results: [Benchmark Overview](./benchmarks/overview.md) · [Throughput](./benchmarks/throughput.md) · [Parallel rules](./benchmarks/parallel_rules.md)
+[Compare the nine engines and see the methodology](./benchmarks/overview.md).
 
 ## Connectors
 

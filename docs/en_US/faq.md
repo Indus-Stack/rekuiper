@@ -140,8 +140,8 @@ Yes. `rekuiper` includes a native Model Context Protocol (MCP) server crate (`re
 
 ## 6. Where can I find more documentation?
 
-- [Built-in Web Console User Guide](/guide/ui/web_console_user_guide.html)
-- [Declarative GitOps Mode](/operation/declarative_gitops.html)
-- [Rule Designer & Visual Studio](/guide/rules/visual_studio.html)
-- [Migration Guide from Go eKuiper](/operation/migration.html)
-- [REST API Reference](/api/restapi/overview.html)
+- [Built-in Web Console User Guide](guide/ui/web_console_user_guide.md)
+- [Declarative GitOps Mode](operation/declarative_gitops.md)
+- [Rule Designer & Visual Studio](guide/rules/visual_studio.md)
+- [Migration Guide from Go eKuiper](operation/migration.md)
+- [REST API Reference](api/restapi/overview.md)

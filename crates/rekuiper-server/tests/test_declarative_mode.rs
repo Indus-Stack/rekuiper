@@ -131,6 +131,11 @@ rules:
     assert_eq!(res.status(), StatusCode::OK);
     let status_body: Value = res.json().await.unwrap();
     assert_eq!(status_body["status"], "running");
+    assert!(server
+        .state
+        .stream_source_cancels
+        .read()
+        .contains_key("demo_stream"));
 
     // 2. Verify Read-Only Mutation Guard (allowlist blocks mutating control plane)
     let res = client

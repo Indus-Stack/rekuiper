@@ -115,7 +115,7 @@ The engine reports connection status using three numerical states:
 2. **Connecting**: Represented by `0` in metrics.
 3. **Disconnected**: Represented by `-1` in metrics.
 
-Retrieve connection status through the Connection REST API or through Prometheus metrics (for example, `source_demo_0_connection_status`). For metric definitions, refer to [Monitor Rule Status with Prometheus](../../operation/usage/monitor_with_prometheus.md#metric-types).
+Retrieve connection status through the Connection REST API or through Prometheus metrics (for example, `source_demo_0_connection_status`). For metric definitions, refer to [Monitor Rule Status with Prometheus](../../operation/usage/monitor_with_prometheus.md#prometheus-metrics).
 
 ## Static Provisioning with connection.yaml
 

@@ -45,12 +45,36 @@
           "title": "Comparisons & Migration",
           "children": [
             {
-              "title": "rekuiper vs. LF Edge eKuiper",
+              "title": "reKuiper vs. Arroyo",
+              "path": "compare/rekuiper-vs-arroyo"
+            },
+            {
+              "title": "reKuiper vs. Vector",
+              "path": "compare/rekuiper-vs-vector"
+            },
+            {
+              "title": "reKuiper vs. Telegraf",
+              "path": "compare/rekuiper-vs-telegraf"
+            },
+            {
+              "title": "reKuiper vs. eKuiper",
               "path": "compare/rekuiper-vs-ekuiper"
             },
             {
-              "title": "rekuiper vs. Node-RED & Vector",
-              "path": "compare/rekuiper-vs-nodered-vector"
+              "title": "reKuiper vs. Redpanda Connect",
+              "path": "compare/rekuiper-vs-redpanda-connect"
+            },
+            {
+              "title": "reKuiper vs. Node-RED",
+              "path": "compare/rekuiper-vs-node-red"
+            },
+            {
+              "title": "reKuiper vs. RisingWave",
+              "path": "compare/rekuiper-vs-risingwave"
+            },
+            {
+              "title": "reKuiper vs. Apache NiFi",
+              "path": "compare/rekuiper-vs-apache-nifi"
             },
             {
               "title": "eKuiper Compatibility & Enhancements",
@@ -71,12 +95,8 @@
               "path": "benchmarks/overview"
             },
             {
-              "title": "Single-Rule MQTT Throughput",
-              "path": "benchmarks/throughput"
-            },
-            {
-              "title": "Concurrent Parallel Rules",
-              "path": "benchmarks/parallel_rules"
+              "title": "Earlier benchmarks",
+              "path": "benchmarks/earlier"
             }
           ]
         },

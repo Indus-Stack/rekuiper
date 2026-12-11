@@ -1,5 +1,6 @@
 use crate::engine::{
-    bootstrap_graph_sources, cancel_rule_source, spawn_graph_rule_task, spawn_rule_task,
+    bootstrap_graph_sources, bootstrap_rule_sources, cancel_rule_source, spawn_graph_rule_task,
+    spawn_rule_task,
 };
 use crate::handlers::streams::to_stream_fields;
 use crate::state::AppState;
@@ -517,7 +518,7 @@ pub async fn reconcile_manifest_internal(
             &state.trace_manager,
             &state.config,
             rule_id.clone(),
-            select_stmt,
+            select_stmt.clone(),
             resolved_rule_def.actions.clone(),
             resolved_rule_def.options.clone(),
         ) {
@@ -536,6 +537,7 @@ pub async fn reconcile_manifest_internal(
                 }
             }
         } else {
+            bootstrap_rule_sources(state, rule_id, &select_stmt);
             if is_restart {
                 report.rules_restarted += 1;
             } else {

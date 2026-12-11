@@ -211,7 +211,7 @@ For the complete values schema, review the [rekuiper Helm Chart Documentation](h
 
 You can install rekuiper as a Rust crate using Cargo. The official package name on crates.io is **`rule-engine`**.
 
-![Cargo Installation and Scaffolding Flow](/diagrams/cargo-install-flow.svg)
+![Cargo Installation and Scaffolding Flow](public/diagrams/cargo-install-flow.svg)
 
 ### 8.1 Install the Package
 

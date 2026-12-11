@@ -12,7 +12,7 @@ An industrial sensor transmits temperature and humidity readings each second. Th
 3. Calculate a moving average across a sliding 10-second window.
 4. Transmit alerts to a local log or target MQTT broker without buffering or latency spikes.
 
-![Getting Started Pipeline](/diagrams/getting_started_pipeline.svg)
+![Getting Started Pipeline](../public/diagrams/getting_started_pipeline.svg)
 
 ---
 
@@ -143,7 +143,7 @@ rekuiper embeds two visual management interfaces on HTTP port `9081`:
 
 rekuiper serves an authoritative OpenAPI 3.0.3 specification at `/openapi.json`. It is 100% wire-compatible with the eKuiper REST contract. You can explore the API directly in any browser using the embedded Swagger UI or your favorite API client (such as Postman or Insomnia).
 
-![rekuiper Interactive OpenAPI / Swagger UI](/screenshots/openapi_swagger_ui.png)
+![rekuiper Interactive OpenAPI / Swagger UI](../public/screenshots/openapi_swagger_ui.png)
 
 #### Key OpenAPI Endpoint Groups
 
@@ -226,7 +226,7 @@ You can validate SQL syntax and operator plans before you deploy a pipeline:
 
 In addition to the OpenAPI Explorer, rekuiper includes a zero-dependency HTML5 Web Management Console at `http://localhost:9081/ui`.
 
-![rekuiper Web Management Console Dashboard](/screenshots/web_console_dashboard.png)
+![rekuiper Web Management Console Dashboard](../public/screenshots/web_console_dashboard.png)
 
 #### Web Console Capabilities
 

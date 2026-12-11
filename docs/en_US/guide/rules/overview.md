@@ -228,7 +228,7 @@ Rule startup is asynchronous. When a client submits a start command, rekuiper co
 
 The command response indicates that rekuiper accepted the request. It sets the expected rule status to `started`. Check runtime status to confirm that the rule executes.
 
-Retrieve status for all rules using the [Show Rules API](../../api/restapi/rules.md#show-rules). Retrieve status for a single rule using the [Get Rule Status API](../../api/restapi/rules.md#get-the-status-of-a-rule).
+Retrieve status for all rules using the [Show Rules API](../../api/restapi/rules.md#show-rules). Retrieve status for a single rule using the [Get Rule Status API](../../api/restapi/rules.md#get-rule-status-metrics).
 
 ### Inspect Rule Metrics
 
@@ -292,7 +292,7 @@ When a client sends a test record to the stream, operator metrics increment:
 
 The metric values change from 0 to 1, showing that each operator processed the record and the sink transmitted output.
 
-When Prometheus metrics are enabled, Prometheus collects these counters. Refer to the [Metrics List](../../operation/usage/monitor_with_prometheus.md#metric-types).
+When Prometheus metrics are enabled, Prometheus collects these counters. Refer to the [Metrics List](../../operation/usage/monitor_with_prometheus.md#prometheus-metrics).
 
 ## Automatic Rule Operation Strategies
 

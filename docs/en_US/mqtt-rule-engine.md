@@ -16,7 +16,7 @@ An **MQTT rule engine** processes, transforms, and routes MQTT message streams i
 
 The following diagram illustrates how messages flow from MQTT publishers through the rekuiper engine to target destinations:
 
-![rekuiper MQTT Rule Engine Architecture](/diagrams/mqtt-rule-engine-architecture.svg)
+![rekuiper MQTT Rule Engine Architecture](public/diagrams/mqtt-rule-engine-architecture.svg)
 
 ### Pipeline Stages
 

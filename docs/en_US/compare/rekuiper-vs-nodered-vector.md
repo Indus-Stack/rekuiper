@@ -6,6 +6,9 @@ keywords: IoT edge rule engine comparison, Node-RED vs SQL stream processing, Ve
 
 # rekuiper vs. Node-RED vs. Vector: Choosing the Right Edge Pipeline
 
+For December 2026 measurements, see [reKuiper vs. Node-RED](./rekuiper-vs-node-red.md) and [reKuiper vs. Vector](./rekuiper-vs-vector.md).
+
+
 Edge computing teams frequently compare `rekuiper`, **Node-RED**, and **Vector** when designing telemetry pipelines for industrial gateways. While all three tools run on edge hardware, they address fundamentally different engineering problems.
 
 ---

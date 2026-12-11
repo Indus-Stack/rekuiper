@@ -7,7 +7,7 @@ rekuiper supports stateful rule stream execution. This document explains state t
 rekuiper manages two types of states:
 
 1. **Internal state**: Used for window calculations and rewindable source offsets.
-2. **User state**: Exposed to custom extensions through the stream context. For details, refer to [state storage](../../extension/native/overview.md#state-storage).
+2. **User state**: Exposed to custom extensions through the stream context.
 
 ## Fault Tolerance
 
