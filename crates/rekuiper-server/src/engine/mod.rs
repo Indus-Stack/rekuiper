@@ -1,6 +1,7 @@
 pub mod barrier_alignment;
 pub mod batching;
 pub mod dag;
+pub(crate) mod delivery;
 pub mod dlq;
 pub mod joins;
 pub mod lookup_runtime;
@@ -431,7 +432,7 @@ pub(crate) fn spawn_rule_task(
     // Bounded decoupled sink queue: the streaming evaluation loop never blocks
     // on sink network/disk I/O. Dropping `sink_tx` (rule end/cancel) lets the
     // worker flush remaining outputs and exit cleanly.
-    let (sink_tx, mut sink_rx) = tokio::sync::mpsc::channel::<StreamRecord>(buffer_len);
+    let (sink_tx, sink_rx) = tokio::sync::mpsc::channel::<StreamRecord>(buffer_len);
     let prepared = prepare_actions(&actions, &rule_id, source_configs, rule_options.as_ref());
     let cache_configs = action_cache_configs(&actions);
     let sink_rule_id = rule_id.clone();
@@ -449,335 +450,366 @@ pub(crate) fn spawn_rule_task(
         .zip(&cache_configs)
         .all(|(action, cache_cfg)| matches!(action, PreparedAction::Nop) && cache_cfg.is_none());
     let cache_root = std::path::Path::new(SINK_CACHE_ROOT);
-    let runtimes =
-        match open_action_runtimes(cache_root, &sink_rule_id, &actions, prepared, cache_configs) {
-            Ok(rt) => rt,
-            Err(err) => {
-                tracing::error!(
-                    rule_id = %sink_rule_id,
-                    "Sink startup failed; marking rule as error: {err}"
-                );
-                let mut st = loop_running.write();
-                st.status = "error".to_owned();
-                st.message = err.to_string();
-                st.last_exception = err.to_string();
-                return Err(err);
-            }
-        };
-    let sink_handle = tokio::spawn(async move {
-        use std::collections::HashMap as Map;
-        use std::sync::atomic::Ordering::Relaxed;
-        struct SinkRuntimeShutdownGuard {
-            rule_id: String,
-            runtimes: Vec<ActionRuntime>,
+    let init = delivery::branch_capacity(rule_options.as_ref())
+        .map_err(anyhow::Error::msg)
+        .and_then(|capacity| {
+            validate_rule_actions(&actions)?;
+            let rt =
+                open_action_runtimes(cache_root, &sink_rule_id, &actions, prepared, cache_configs)?;
+            Ok((capacity.filter(|_| rt.len() > 1), rt))
+        });
+    let (capacity, runtimes) = match init {
+        Ok(result) => result,
+        Err(err) => {
+            tracing::error!(
+                rule_id = %sink_rule_id,
+                "Sink startup failed; marking rule as error: {err}"
+            );
+            let mut st = loop_running.write();
+            st.status = "error".to_owned();
+            st.message = err.to_string();
+            st.last_exception = err.to_string();
+            return Err(err);
         }
-        impl Drop for SinkRuntimeShutdownGuard {
-            fn drop(&mut self) {
-                for mut rt in std::mem::take(&mut self.runtimes) {
-                    if let Some(mut cache) = rt.cache.take() {
-                        if let Some(record) = rt.inflight_record.take() {
-                            cache.push(record);
-                        }
-                        if !rt.batch_buffer.is_empty() {
-                            let mut batch_data = HashMap::new();
-                            batch_data.insert(
-                                BATCH_ROWS_KEY.to_string(),
-                                Value::Array(std::mem::take(&mut rt.batch_buffer)),
-                            );
-                            cache.push(StreamRecord::new(batch_data));
-                        }
-                        if !cache.is_empty() && !cache.config().clean_at_stop {
-                            tracing::info!(
-                                "[RULE {}] persisting {} cached sink records on shutdown",
-                                self.rule_id,
-                                cache.len()
-                            );
-                        }
-                        cache.close();
-                    }
+    };
+    let isolated = capacity.is_some();
+    *sink_counters.destinations.write() = runtimes.iter().map(|rt| rt.stats.clone()).collect();
+    let worker = |runtimes: Vec<ActionRuntime>,
+                  mut sink_rx: tokio::sync::mpsc::Receiver<StreamRecord>| {
+        let sink_rule_id = sink_rule_id.clone();
+        let sink_rule_mgr = sink_rule_mgr.clone();
+        let sink_stream_bus = sink_stream_bus.clone();
+        let sink_http_client = sink_http_client.clone();
+        let sink_trace_mgr = sink_trace_mgr.clone();
+        let sink_config = sink_config.clone();
+        let sink_dlq_router = sink_dlq_router.clone();
+        let sink_counters = sink_counters.clone();
+        async move {
+            use std::collections::HashMap as Map;
+            use std::sync::atomic::Ordering::Relaxed;
+            let count_output = |n| {
+                if !isolated {
+                    sink_counters.sink_out.fetch_add(n, Relaxed);
                 }
+            };
+            struct SinkRuntimeShutdownGuard {
+                rule_id: String,
+                runtimes: Vec<ActionRuntime>,
             }
-        }
-        let mut rt_guard = SinkRuntimeShutdownGuard {
-            rule_id: sink_rule_id.clone(),
-            runtimes,
-        };
-        // Start the broker handshake while the rule's input connects. Keep
-        // configuration errors on the existing per-action delivery path.
-        for rt in &mut rt_guard.runtimes {
-            if let PreparedAction::Mqtt { config, .. } = &rt.action {
-                rt.mqtt = rekuiper_connectors::MqttSink::new((**config).clone()).ok();
-            }
-        }
-        let mut files: Map<std::path::PathBuf, FileBatchWriter> = Map::new();
-        let mut ticker = tokio::time::interval(SINK_TICK);
-        // First tick fires immediately; consume it so time-flushes align.
-        ticker.tick().await;
-        let file_actions = rt_guard
-            .runtimes
-            .iter()
-            .any(|rt| matches!(&rt.action, PreparedAction::File { .. }));
-        let mut pending_file_records: u64 = 0;
-        let mut last_live = tokio::time::Instant::now();
-        loop {
-            tokio::select! {
-                rec = sink_rx.recv() => {
-                    let Some(output_record) = rec else {
-                        // Flush remaining batch_buffer for sinks with batching
-                        for rt in rt_guard.runtimes.iter_mut() {
+            impl Drop for SinkRuntimeShutdownGuard {
+                fn drop(&mut self) {
+                    use std::sync::atomic::Ordering::Relaxed;
+                    for mut rt in std::mem::take(&mut self.runtimes) {
+                        rt.stats.online.store(false, Relaxed);
+                        if let Some(mut cache) = rt.cache.take() {
+                            if let Some(record) = rt.inflight_record.take() {
+                                cache.push(record);
+                            }
                             if !rt.batch_buffer.is_empty() {
                                 let mut batch_data = HashMap::new();
                                 batch_data.insert(
                                     BATCH_ROWS_KEY.to_string(),
-                                    Value::Array(rt.batch_buffer.clone()),
+                                    Value::Array(std::mem::take(&mut rt.batch_buffer)),
                                 );
-                                let batch_record = StreamRecord::new(batch_data);
-                                let enable_private_net = sink_config.read().basic.enable_private_net;
-                                let ctx = SinkContext {
-                                    rule_id: &sink_rule_id,
-                                    rule_mgr: &sink_rule_mgr,
-                                    stream_bus: &sink_stream_bus,
-                                    http_client: &sink_http_client,
-                                    enable_private_net,
-                                    dlq_router: Some(&sink_dlq_router),
-                                };
-                                match tokio::time::timeout(
-                                    std::time::Duration::from_secs(2),
-                                    send_action(rt, &batch_record, None, &ctx, &mut files),
-                                )
-                                .await
-                                {
-                                    Ok(Ok(())) => {
-                                        rt.batch_buffer.clear();
-                                    }
-                                    Ok(Err(err)) => {
-                                        let cacheable = matches!(err, SendError::Retry(_))
-                                            && rt.cache.is_some();
-                                        if let (true, Some(cache)) =
-                                            (cacheable, rt.cache.as_mut())
-                                        {
-                                            cache.push(batch_record);
-                                        }
-                                        rt.batch_buffer.clear();
-                                        report_send_error(rt, &ctx, &err, cacheable);
-                                        if cacheable {
-                                            sync_cache_drops(rt, &ctx);
-                                        }
-                                    }
-                                    Err(_) => {
-                                        let err = SendError::Retry(
-                                            "shutdown batch flush timed out".to_owned(),
-                                        );
-                                        let cacheable = rt.cache.is_some();
-                                        if let Some(cache) = rt.cache.as_mut() {
-                                            cache.push(batch_record);
-                                        }
-                                        rt.batch_buffer.clear();
-                                        report_send_error(rt, &ctx, &err, cacheable);
-                                        if cacheable {
-                                            sync_cache_drops(rt, &ctx);
-                                        }
-                                    }
-                                }
+                                cache.push(StreamRecord::new(batch_data));
                             }
-                        }
-                        // Rule end/cancel/update/delete/shutdown: drain, flush
-                        // every file destination, persist caches, then exit.
-                        // Errors propagate to exceptions before exit.
-                        let mut all_flushed = true;
-                        for writer in files.values_mut() {
-                            if let Err(e) = writer.flush().await {
-                                tracing::warn!(
-                                    "[RULE {}] file flush on shutdown failed: {}",
-                                    sink_rule_id, e
+                            if !cache.is_empty() && !cache.config().clean_at_stop {
+                                tracing::info!(
+                                    "[RULE {}] persisting {} cached sink records on shutdown",
+                                    self.rule_id,
+                                    cache.len()
                                 );
-                                sink_rule_mgr.inc_exceptions(&sink_rule_id, 1);
-                                all_flushed = false;
                             }
-                        }
-                        if all_flushed {
-                            sink_counters.sink_out.fetch_add(pending_file_records, Relaxed);
-                        } else {
-                            sink_rule_mgr.inc_sink_failed(&sink_rule_id, pending_file_records);
-                        }
-                        drop(rt_guard);
-                        break;
-                    };
-                    let tracing_active = sink_trace_mgr.is_tracing(&sink_rule_id);
-                    if all_nop && !tracing_active {
-                        let mut cur_output = output_record;
-                        cur_output.data.recycle_to_output_pool();
-                        let mut batch_sink_out = 1u64;
-                        while batch_sink_out < 1024 {
-                            match sink_rx.try_recv() {
-                                Ok(mut next) => {
-                                    next.data.recycle_to_output_pool();
-                                    batch_sink_out += 1;
-                                }
-                                Err(_) => break,
-                            }
-                        }
-                        sink_counters.sink_out.fetch_add(batch_sink_out, Relaxed);
-                        continue;
-                    }
-                    last_live = tokio::time::Instant::now();
-                    let enable_private_net = sink_config.read().basic.enable_private_net;
-                    let ctx = SinkContext {
-                        rule_id: &sink_rule_id,
-                        rule_mgr: &sink_rule_mgr,
-                        stream_bus: &sink_stream_bus,
-                        http_client: &sink_http_client,
-                        enable_private_net,
-                        dlq_router: Some(&sink_dlq_router),
-                    };
-
-                    let mut cur_output = output_record;
-                    let mut drained = 0;
-                    let mut batch_sink_out = 0u64;
-                    loop {
-                        let trace_start = if tracing_active {
-                            Some(jiff::Timestamp::now())
-                        } else {
-                            None
-                        };
-                        if all_nop {
-                            batch_sink_out += 1;
-                        } else {
-                            let num_records = if let Some(Value::Array(a)) =
-                                cur_output.data.get(BATCH_ROWS_KEY)
-                            {
-                                a.len() as u64
-                            } else {
-                                1
-                            };
-                            match deliver_record(&mut rt_guard.runtimes, &cur_output, &ctx, &mut files).await {
-                                Delivery::Delivered => {
-                                    if file_actions {
-                                        pending_file_records += num_records;
-                                    } else {
-                                        batch_sink_out += num_records;
-                                    }
-                                }
-                                Delivery::Cached => {}
-                                Delivery::Failed => {
-                                    sink_rule_mgr.inc_sink_failed(&sink_rule_id, num_records)
-                                }
-                            }
-                        }
-                        if tracing_active {
-                            maybe_trace_record(
-                                &sink_trace_mgr,
-                                &sink_rule_id,
-                                &cur_output.data,
-                                Some(&cur_output.data),
-                                trace_start,
-                            );
-                        }
-                        cur_output.data.recycle_to_output_pool();
-                        drained += 1;
-                        if drained >= 1024 {
-                            break;
-                        }
-                        match sink_rx.try_recv() {
-                            Ok(next) => cur_output = next,
-                            Err(_) => break,
-                        }
-                    }
-                    if batch_sink_out > 0 {
-                        sink_counters.sink_out.fetch_add(batch_sink_out, Relaxed);
-                    }
-                    let need_flush = files.values().any(|w| w.should_flush());
-                    if need_flush {
-                        let mut all_flushed = true;
-                        for writer in files.values_mut() {
-                            if let Err(e) = writer.flush().await {
-                                tracing::warn!(
-                                    "[RULE {}] file batch flush failed: {}",
-                                    sink_rule_id, e
-                                );
-                                sink_rule_mgr.inc_exceptions(&sink_rule_id, 1);
-                                all_flushed = false;
-                            }
-                        }
-                        if all_flushed {
-                            sink_counters.sink_out.fetch_add(pending_file_records, Relaxed);
-                            pending_file_records = 0;
+                            cache.close();
                         }
                     }
                 }
-                _ = ticker.tick() => {
-                    let mut any_error = false;
-                    for writer in files.values_mut() {
-                        if writer.pending > 0 {
-                            if let Err(e) = writer.flush().await {
-                                tracing::warn!(
-                                    "[RULE {}] file timed flush failed: {}",
-                                    sink_rule_id, e
+            }
+            let mut rt_guard = SinkRuntimeShutdownGuard {
+                rule_id: sink_rule_id.clone(),
+                runtimes,
+            };
+            // Start the broker handshake while the rule's input connects. Keep
+            // configuration errors on the existing per-action delivery path.
+            for rt in &mut rt_guard.runtimes {
+                if let PreparedAction::Mqtt { config, .. } = &rt.action {
+                    rt.mqtt = rekuiper_connectors::MqttSink::with_stats(
+                        (**config).clone(),
+                        rt.stats.clone(),
+                    )
+                    .ok();
+                }
+            }
+            let mut files: Map<std::path::PathBuf, FileBatchWriter> = Map::new();
+            let mut ticker = tokio::time::interval(SINK_TICK);
+            // First tick fires immediately; consume it so time-flushes align.
+            ticker.tick().await;
+            let file_actions = rt_guard
+                .runtimes
+                .iter()
+                .any(|rt| matches!(&rt.action, PreparedAction::File { .. }));
+            let mut pending_file_records: u64 = 0;
+            let mut last_live = tokio::time::Instant::now();
+            loop {
+                tokio::select! {
+                    rec = sink_rx.recv() => {
+                        let Some(output_record) = rec else {
+                            // Flush remaining batch_buffer for sinks with batching
+                            for rt in rt_guard.runtimes.iter_mut() {
+                                if !rt.batch_buffer.is_empty() {
+                                    let mut batch_data = HashMap::new();
+                                    batch_data.insert(
+                                        BATCH_ROWS_KEY.to_string(),
+                                        Value::Array(rt.batch_buffer.clone()),
+                                    );
+                                    let batch_record = StreamRecord::new(batch_data);
+                                    let enable_private_net = sink_config.read().basic.enable_private_net;
+                                    let ctx = SinkContext {
+                                        rule_id: &sink_rule_id,
+                                        rule_mgr: &sink_rule_mgr,
+                                        stream_bus: &sink_stream_bus,
+                                        http_client: &sink_http_client,
+                                        enable_private_net,
+                                        dlq_router: Some(&sink_dlq_router),
+                                    };
+                                    match tokio::time::timeout(
+                                        std::time::Duration::from_secs(2),
+                                        send_action(rt, &batch_record, None, &ctx, &mut files),
+                                    )
+                                    .await
+                                    {
+                                        Ok(Ok(())) => {
+                                            rt.batch_buffer.clear();
+                                        }
+                                        Ok(Err(err)) => {
+                                            let cacheable = matches!(err, SendError::Retry(_)|SendError::RetryAfter(..))
+                                                && rt.cache.is_some();
+                                            let cacheable = cacheable && rt.cache.as_mut().is_some_and(|cache| cache.try_push(batch_record));
+                                            rt.batch_buffer.clear();
+                                            report_send_error(rt, &ctx, &err, cacheable);
+                                            sync_cache_drops(rt, &ctx);
+                                        }
+                                        Err(_) => {
+                                            let err = SendError::Retry(
+                                                "shutdown batch flush timed out".to_owned(),
+                                            );
+                                            let cacheable = rt.cache.as_mut().is_some_and(|cache| cache.try_push(batch_record));
+                                            rt.batch_buffer.clear();
+                                            report_send_error(rt, &ctx, &err, cacheable);
+                                            sync_cache_drops(rt, &ctx);
+                                        }
+                                    }
+                                }
+                            }
+                            // Rule end/cancel/update/delete/shutdown: drain, flush
+                            // every file destination, persist caches, then exit.
+                            // Errors propagate to exceptions before exit.
+                            let mut all_flushed = true;
+                            for writer in files.values_mut() {
+                                if let Err(e) = writer.flush().await {
+                                    tracing::warn!(
+                                        "[RULE {}] file flush on shutdown failed: {}",
+                                        sink_rule_id, e
+                                    );
+                                    sink_rule_mgr.inc_exceptions(&sink_rule_id, 1);
+                                    all_flushed = false;
+                                }
+                            }
+                            if all_flushed {
+                                count_output(pending_file_records);
+                            } else {
+                                sink_rule_mgr.inc_sink_failed(&sink_rule_id, pending_file_records);
+                            }
+                            drop(rt_guard);
+                            break;
+                        };
+                        if isolated {
+                            rt_guard.runtimes[0].stats.branch_queued.fetch_sub(1, Relaxed);
+                        }
+                        let tracing_active = sink_trace_mgr.is_tracing(&sink_rule_id);
+                        if !isolated && all_nop && !tracing_active {
+                            let mut cur_output = output_record;
+                            cur_output.data.recycle_to_output_pool();
+                            let mut batch_sink_out = 1u64;
+                            while batch_sink_out < 1024 {
+                                match sink_rx.try_recv() {
+                                    Ok(mut next) => {
+                                        next.data.recycle_to_output_pool();
+                                        batch_sink_out += 1;
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                            count_output(batch_sink_out);
+                            continue;
+                        }
+                        last_live = tokio::time::Instant::now();
+                        let enable_private_net = sink_config.read().basic.enable_private_net;
+                        let ctx = SinkContext {
+                            rule_id: &sink_rule_id,
+                            rule_mgr: &sink_rule_mgr,
+                            stream_bus: &sink_stream_bus,
+                            http_client: &sink_http_client,
+                            enable_private_net,
+                            dlq_router: Some(&sink_dlq_router),
+                        };
+
+                        let mut cur_output = output_record;
+                        let mut drained = 0;
+                        let mut batch_sink_out = 0u64;
+                        loop {
+                            let trace_start = if tracing_active {
+                                Some(jiff::Timestamp::now())
+                            } else {
+                                None
+                            };
+                            if !isolated && all_nop {
+                                batch_sink_out += 1;
+                            } else {
+                                let num_records = if let Some(Value::Array(a)) =
+                                    cur_output.data.get(BATCH_ROWS_KEY)
+                                {
+                                    a.len() as u64
+                                } else {
+                                    1
+                                };
+                                match deliver_record(&mut rt_guard.runtimes, &cur_output, &ctx, &mut files).await {
+                                    Delivery::Delivered => {
+                                        if file_actions {
+                                            pending_file_records += num_records;
+                                        } else {
+                                            batch_sink_out += num_records;
+                                        }
+                                    }
+                                    Delivery::Cached => {}
+                                    Delivery::Failed => {
+                                        sink_rule_mgr.inc_sink_failed(&sink_rule_id, num_records)
+                                    }
+                                }
+                            }
+                            if tracing_active {
+                                maybe_trace_record(
+                                    &sink_trace_mgr,
+                                    &sink_rule_id,
+                                    &cur_output.data,
+                                    Some(&cur_output.data),
+                                    trace_start,
                                 );
-                                any_error = true;
+                            }
+                            cur_output.data.recycle_to_output_pool();
+                            drained += 1;
+                            if isolated || drained >= 1024 {
+                                break;
+                            }
+                            match sink_rx.try_recv() {
+                                Ok(next) => cur_output = next,
+                                Err(_) => break,
+                            }
+                        }
+                        if batch_sink_out > 0 {
+                            count_output(batch_sink_out);
+                        }
+                        let need_flush = files.values().any(|w| w.should_flush());
+                        if need_flush {
+                            let mut all_flushed = true;
+                            for writer in files.values_mut() {
+                                if let Err(e) = writer.flush().await {
+                                    tracing::warn!(
+                                        "[RULE {}] file batch flush failed: {}",
+                                        sink_rule_id, e
+                                    );
+                                    sink_rule_mgr.inc_exceptions(&sink_rule_id, 1);
+                                    all_flushed = false;
+                                }
+                            }
+                            if all_flushed {
+                                count_output(pending_file_records);
+                                pending_file_records = 0;
                             }
                         }
                     }
-                    if any_error {
-                        sink_rule_mgr.inc_exceptions(&sink_rule_id, 1);
-                    } else {
-                        sink_counters.sink_out.fetch_add(pending_file_records, Relaxed);
-                        pending_file_records = 0;
-                    }
-                    let enable_private_net = sink_config.read().basic.enable_private_net;
-                    let ctx = SinkContext {
-                        rule_id: &sink_rule_id,
-                        rule_mgr: &sink_rule_mgr,
-                        stream_bus: &sink_stream_bus,
-                        http_client: &sink_http_client,
-                        enable_private_net,
-                        dlq_router: Some(&sink_dlq_router),
-                    };
-                    let now = tokio::time::Instant::now();
-                    for rt in rt_guard.runtimes.iter_mut() {
-                        let linger_interval = rt.action.common_opts().map(|o| o.linger_interval).unwrap_or(0);
-                        if linger_interval > 0 && !rt.batch_buffer.is_empty() {
-                            let elapsed = now.duration_since(rt.last_batch_time).as_millis() as u64;
-                            if elapsed >= linger_interval {
-                                let mut batch_data = HashMap::new();
-                                batch_data.insert(
-                                    BATCH_ROWS_KEY.to_string(),
-                                    Value::Array(rt.batch_buffer.clone()),
-                                );
-                                let batch_record = StreamRecord::new(batch_data);
-                                rt.last_batch_time = now;
-                                let send_res =
-                                    send_action(rt, &batch_record, None, &ctx, &mut files).await;
-                                rt.batch_buffer.clear();
-                                if let Err(err) = send_res {
-                                    let cacheable =
-                                        matches!(err, SendError::Retry(_)) && rt.cache.is_some();
-                                    if let (true, Some(cache)) = (cacheable, rt.cache.as_mut()) {
-                                        cache.push(batch_record);
-                                    }
-                                    report_send_error(rt, &ctx, &err, cacheable);
-                                    if cacheable {
+                    _ = ticker.tick() => {
+                        let mut any_error = false;
+                        for writer in files.values_mut() {
+                            if writer.pending > 0 {
+                                if let Err(e) = writer.flush().await {
+                                    tracing::warn!(
+                                        "[RULE {}] file timed flush failed: {}",
+                                        sink_rule_id, e
+                                    );
+                                    any_error = true;
+                                }
+                            }
+                        }
+                        if any_error {
+                            sink_rule_mgr.inc_exceptions(&sink_rule_id, 1);
+                        } else {
+                            count_output(pending_file_records);
+                            pending_file_records = 0;
+                        }
+                        let enable_private_net = sink_config.read().basic.enable_private_net;
+                        let ctx = SinkContext {
+                            rule_id: &sink_rule_id,
+                            rule_mgr: &sink_rule_mgr,
+                            stream_bus: &sink_stream_bus,
+                            http_client: &sink_http_client,
+                            enable_private_net,
+                            dlq_router: Some(&sink_dlq_router),
+                        };
+                        let now = tokio::time::Instant::now();
+                        for rt in rt_guard.runtimes.iter_mut() {
+                            let linger_interval = rt.action.common_opts().map(|o| o.linger_interval).unwrap_or(0);
+                            if linger_interval > 0 && !rt.batch_buffer.is_empty() {
+                                let elapsed = now.duration_since(rt.last_batch_time).as_millis() as u64;
+                                if elapsed >= linger_interval {
+                                    let mut batch_data = HashMap::new();
+                                    batch_data.insert(
+                                        BATCH_ROWS_KEY.to_string(),
+                                        Value::Array(rt.batch_buffer.clone()),
+                                    );
+                                    let batch_record = StreamRecord::new(batch_data);
+                                    rt.last_batch_time = now;
+                                    let send_res =
+                                        send_action(rt, &batch_record, None, &ctx, &mut files).await;
+                                    rt.batch_buffer.clear();
+                                    if let Err(err) = send_res {
+                                        let cacheable =
+                                            matches!(err, SendError::Retry(_)|SendError::RetryAfter(..)) && rt.cache.is_some();
+                                        let cacheable = cacheable && rt.cache.as_mut().is_some_and(|cache| cache.try_push(batch_record));
+                                        report_send_error(rt, &ctx, &err, cacheable);
                                         sync_cache_drops(rt, &ctx);
                                     }
                                 }
                             }
                         }
-                    }
-                    let live_recent = last_live.elapsed() < SINK_TICK * 2;
-                    for rt in rt_guard.runtimes.iter_mut() {
-                        let resent = resend_cached(rt, live_recent, &ctx, &mut files).await;
-                        if resent > 0 {
-                            if file_actions {
-                                pending_file_records += resent;
-                            } else {
-                                sink_counters.sink_out.fetch_add(resent, Relaxed);
+                        let live_recent = last_live.elapsed() < SINK_TICK * 2;
+                        for rt in rt_guard.runtimes.iter_mut() {
+                            let resent = resend_cached(rt, live_recent, &ctx, &mut files).await;
+                            if resent > 0 {
+                                if file_actions {
+                                    pending_file_records += resent;
+                                } else {
+                                    count_output(resent);
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    });
+    };
+    let sink_handle = if let Some(capacity) = capacity {
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut branches = Vec::new();
+        for rt in runtimes {
+            let (tx, rx) = tokio::sync::mpsc::channel(capacity);
+            branches.push((tx, rt.stats.clone()));
+            tasks.spawn(worker(vec![rt], rx));
+        }
+        tokio::spawn(delivery::dispatch(sink_rx, branches, tasks, sink_counters))
+    } else {
+        tokio::spawn(worker(runtimes, sink_rx))
+    };
 
     // Event-time mode for windowed rules: boundaries derive from payload
     // timestamps (stream TIMESTAMP field or well-known keys) instead of the
@@ -1004,6 +1036,13 @@ pub(crate) fn actions_to_typed_maps(
 }
 
 pub(crate) fn validate_rule_actions(actions: &[HashMap<String, Value>]) -> anyhow::Result<()> {
+    for action in actions {
+        for (kind, opts) in action {
+            if !is_action_disabled(action, opts) {
+                delivery::validate(kind, opts).map_err(anyhow::Error::msg)?;
+            }
+        }
+    }
     let typed_actions = actions_to_typed_maps(actions);
     resolve_rule_action_identities(&typed_actions)?;
     Ok(())
@@ -1084,17 +1123,27 @@ pub(crate) fn open_action_runtimes(
     cache_configs: Vec<Option<crate::sink_cache::CacheConfig>>,
 ) -> anyhow::Result<Vec<ActionRuntime>> {
     let targets = resolve_action_cache_targets(cache_root, rule_id, actions, &cache_configs)?;
+    let settings = actions_to_typed_maps(actions);
     prepared
         .into_iter()
         .zip(targets)
-        .map(|(action, target)| {
+        .zip(settings)
+        .map(|((action, target), setting)| {
+            let props = setting.into_values().next().unwrap_or_default();
+            let budget = props
+                .get("retryPolicy")
+                .map(delivery::Budget::parse)
+                .transpose()
+                .map_err(anyhow::Error::msg)?;
             let cache = match target {
                 Some((cfg, dir, manifest)) => {
                     Some(SinkCache::open_with_ownership(cfg, dir, &manifest)?)
                 }
                 None => None,
             };
-            Ok(ActionRuntime::new(action, cache))
+            let mut runtime = ActionRuntime::new(action, cache);
+            runtime.budget = budget;
+            Ok(runtime)
         })
         .collect()
 }

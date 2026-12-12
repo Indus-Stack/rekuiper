@@ -152,22 +152,27 @@ async fn test_phase4_fleet_control_plane_full_lifecycle() {
         .await;
     });
 
-    // Wait for initial connection, Stream 0 establishment, and heartbeat delivery
-    tokio::time::sleep(Duration::from_millis(500)).await;
-
+    // Step 3: Wait for registration and the first heartbeat from every agent.
+    // A fixed delay can expire while a busy runner is still establishing WebSockets.
     let http_client = reqwest::Client::new();
-
-    // -----------------------------------------------------------------------
-    // Step 3: Verify Device Fleet Catalog & Grouping APIs
-    // -----------------------------------------------------------------------
-    let devices_resp = http_client
-        .get(format!("{}/api/v1/fleet/devices", http_base))
-        .send()
-        .await
-        .expect("Query /api/v1/fleet/devices");
-    assert_eq!(devices_resp.status(), 200);
-
-    let devices: Vec<serde_json::Value> = devices_resp.json().await.expect("Parse devices JSON");
+    let devices = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let response = http_client
+                .get(format!("{http_base}/api/v1/fleet/devices"))
+                .send()
+                .await
+                .expect("Query /api/v1/fleet/devices");
+            assert_eq!(response.status(), 200);
+            let devices: Vec<serde_json::Value> =
+                response.json().await.expect("Parse devices JSON");
+            if devices.len() >= 3 && devices.iter().all(|d| d["status"] == "online") {
+                break devices;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("three fleet agents must register and report online within 10 seconds");
     assert_eq!(devices.len(), 3, "Expected 3 registered devices in catalog");
 
     let d1 = devices

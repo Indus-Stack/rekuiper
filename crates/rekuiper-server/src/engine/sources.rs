@@ -143,6 +143,13 @@ pub(crate) fn resolve_mqtt_source(
             }
         }
     }
+    if let Some(clean) = def
+        .options
+        .get("CLEANSESSION")
+        .or_else(|| def.options.get("CLEAN_SESSION"))
+    {
+        config.clean_session = clean.parse().ok().or(config.clean_session);
+    }
     config.format = resolve_payload_format(schemas, &def, rule_id)?;
     Some(config)
 }
@@ -787,6 +794,23 @@ pub(crate) fn bootstrap_stream_sources(
             }
         }
         update_stream_field_mask(state, stream_name, rule_id, field_mask);
+        // Shared streams report the same subscription state to late joiners.
+        if let Some(target) = state.rule_manager.rule_counters(rule_id) {
+            let states = state.stream_active_rules.read();
+            if let Some(current) = states
+                .get(stream_name)
+                .into_iter()
+                .flatten()
+                .filter(|id| *id != rule_id)
+                .filter_map(|id| state.rule_manager.rule_counters(id))
+                .find_map(|c| c.mqtt_inputs.read().get(stream_name).cloned())
+            {
+                target
+                    .mqtt_inputs
+                    .write()
+                    .insert(stream_name.into(), current);
+            }
+        }
         let (rule_cancel_tx, _rule_cancel_rx) = tokio::sync::watch::channel(false);
         state
             .source_cancels
@@ -799,8 +823,25 @@ pub(crate) fn bootstrap_stream_sources(
 
     let mask_flag = update_stream_field_mask(state, stream_name, rule_id, field_mask);
     let comms = state.comms_hub.clone();
+    let active = state.stream_active_rules.clone();
+    let manager = state.rule_manager.clone();
+    let input = stream_name.to_string();
     let status_cb: rekuiper_connectors::ConnectorStatusCallback =
         Arc::new(move |id, kind, status, err| {
+            if kind == "mqtt" {
+                let ids = active.read().get(&input).cloned().unwrap_or_default();
+                for id in ids {
+                    if let Some(c) = manager.rule_counters(&id) {
+                        let prev = c.mqtt_inputs.write().insert(input.clone(), status.into());
+                        if prev.as_deref() == Some("disconnected")
+                            && matches!(status, "connected" | "subscribed")
+                        {
+                            c.source_reconnects
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
             comms.publish_connector_status(id, kind, status, err.map(|s| s.to_string()));
         });
 
@@ -1700,6 +1741,9 @@ pub(crate) fn resolve_file_source(
 /// rule consuming a stream stops, the stream's background source task
 /// is cancelled and cleanly disconnected.
 pub(crate) fn cancel_rule_source(state: &AppState, rule_id: &str) {
+    if let Some(counters) = state.rule_manager.rule_counters(rule_id) {
+        counters.mqtt_inputs.write().clear();
+    }
     if let Some(txs) = state.source_cancels.write().remove(rule_id) {
         for tx in txs {
             let _ = tx.send(true);

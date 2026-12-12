@@ -1,6 +1,6 @@
 use crate::engine::{
-    bootstrap_graph_sources, bootstrap_rule_sources, cancel_rule_source, spawn_graph_rule_task,
-    spawn_rule_task, validate_graph_nodes,
+    bootstrap_graph_sources, bootstrap_rule_sources, cancel_rule_source, is_native_dag_rule,
+    spawn_graph_rule_task, spawn_rule_task, validate_graph_nodes,
 };
 use crate::state::{check_valid_name, AppState, TracerConfig};
 use axum::{
@@ -305,6 +305,31 @@ pub async fn get_rule_status(State(state): State<AppState>, Path(name): Path<Str
     if let Some(status) = state.rule_manager.get_rule_status(&name) {
         let mut val = serde_json::to_value(&status).unwrap_or(Value::Null);
         if let Value::Object(ref mut map) = val {
+            if let Some(c) = state.rule_manager.rule_counters(&name) {
+                let running = status.status == "running";
+                let inputs = c.mqtt_inputs.read();
+                let subscribed =
+                    running && !inputs.is_empty() && inputs.values().all(|v| v == "subscribed");
+                let outputs = c.destinations.read();
+                let mqtt: Vec<_> = outputs
+                    .iter()
+                    .filter(|v| v.mqtt.load(std::sync::atomic::Ordering::Relaxed))
+                    .collect();
+                let ready = running
+                    && !mqtt.is_empty()
+                    && mqtt
+                        .iter()
+                        .all(|v| v.online.load(std::sync::atomic::Ordering::Relaxed));
+                map.insert(
+                    "delivery".into(),
+                    json!({
+                        "mqttInputs":&*inputs,
+                        "inputSubscribed":(!inputs.is_empty()).then_some(subscribed),
+                        "outputReady":(!mqtt.is_empty()).then_some(ready),
+                        "destinations":outputs.iter().map(|v|v.snapshot()).collect::<Vec<_>>()
+                    }),
+                );
+            }
             map.insert(
                 "last_exception".to_string(),
                 Value::String(status.last_exception.clone()),
@@ -652,6 +677,7 @@ pub fn validate_rule_options(options: &Option<HashMap<String, Value>>) -> Result
     let Some(opts) = options else {
         return Ok(());
     };
+    crate::engine::delivery::branch_capacity(Some(opts))?;
     for (k, v) in opts {
         match k.as_str() {
             "qos" => {
@@ -699,6 +725,7 @@ pub fn validate_sink_actions(actions: &[HashMap<String, Value>]) -> Result<(), S
             {
                 continue;
             }
+            crate::engine::delivery::validate(kind, opts)?;
             if let Some(tpl) = opts.get("dataTemplate").and_then(|v| v.as_str()) {
                 rekuiper_connectors::validate_data_template(tpl)?;
             }
@@ -1092,28 +1119,18 @@ fn stream_catalog_entry(
     }
 }
 
-fn is_native_dag_rule(graph: &rekuiper_core::model::GraphDefinition) -> bool {
-    graph
-        .nodes
-        .values()
-        .any(|n| matches!(n.node_type.as_str(), "switch" | "rate_limit" | "watchdog"))
-        || graph
-            .topo
-            .edges
-            .values()
-            .any(|e| matches!(e, EdgeTargets::Multi(_)))
-}
-
 fn reject_unsupported_native_dag_options(
     options: Option<&HashMap<String, Value>>,
 ) -> Option<Response> {
-    if rekuiper_sql::planning::is_durable_options(options) {
+    if rekuiper_sql::planning::is_durable_options(options)
+        || options.is_some_and(|v| v.contains_key("branchQueueSize"))
+    {
         return Some(
             (
                 StatusCode::BAD_REQUEST,
                 Json(json!({
                     "error": 1000,
-                    "message": "Invalid rule options: native DAG execution does not support checkpointEnabled or durable delivery guarantees"
+                    "message": "Invalid rule options: native DAG execution does not support checkpointEnabled or durable delivery guarantees or branchQueueSize"
                 })),
             )
                 .into_response(),
@@ -1332,8 +1349,16 @@ pub async fn validate_rule(
                             {
                                 return resp;
                             }
+                            if let Err(e) = validate_sink_actions(&compiled_rule.actions) {
+                                return (
+                                    StatusCode::BAD_REQUEST,
+                                    Json(json!({"error":1000,"message":e})),
+                                )
+                                    .into_response();
+                            }
                             Json(json!({
                                 "sources": graph.topo.sources,
+                                "delivery":crate::engine::delivery::explain(&compiled_rule.actions,compiled_rule.options.as_ref()),
                                 "valid": true
                             }))
                             .into_response()
@@ -1390,6 +1415,7 @@ pub async fn validate_rule(
             Json(json!({
                 "sources": [stmt.from],
                 "valid": true,
+                "delivery":crate::engine::delivery::explain(&rule.actions,rule.options.as_ref()),
                 "plan": report,
                 "effective_guarantees": report.effective_guarantees,
                 "limiting_component": report.effective_guarantees.limiting_component,
@@ -1475,6 +1501,7 @@ pub async fn get_rule_explain(State(state): State<AppState>, Path(name): Path<St
         "groupBy": select_stmt.group_by.iter().map(expr_to_string).collect::<Vec<_>>(),
         "having": select_stmt.having.as_ref().map(expr_to_string),
         "actions": action_kinds,
+        "delivery":crate::engine::delivery::explain(&rule.actions,rule.options.as_ref()),
         "plan": report,
         "effective_guarantees": report.effective_guarantees,
         "limiting_component": report.effective_guarantees.limiting_component,

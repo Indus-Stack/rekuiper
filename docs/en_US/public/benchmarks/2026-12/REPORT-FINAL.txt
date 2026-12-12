@@ -6,8 +6,9 @@ This report replaces the interim report `REPORT-rekuiper-vs-vector.md`, which
 had wrong Vector numbers (A15) and no resource data (A11).
 
 Nine tools, one MQTT broker, the same hardware for all, six workloads, a fixed
-pass rule, every anomaly rechecked. All raw data, scripts and logs are in this
-folder; section 12 explains how to reproduce every number.
+pass rule, every anomaly rechecked. This public folder contains the report and final
+tables. The original harness, raw measurements and logs are not included,
+so the published files alone cannot reproduce every number. References to\nscripts and Markdown files below describe the internal archive.
 
 ## 1. Results in one page
 
@@ -295,7 +296,7 @@ setup procedures, not binary start time.
 | A23 | eKuiper W4 at 1,000 | Not rechecked | Likely default `bufferLength 1024` in the sink; a tuning question |
 | A24, A25 | RisingWave loss, NiFi latency | Low rates in the search | Real at 250 msg/s and up |
 
-Full log with times: `ANOMALIES.md`.
+The full anomaly log is in the internal run archive.
 
 ## 10. Errors I made during the run (all corrected in this report)
 
@@ -324,7 +325,10 @@ Full log with times: `ANOMALIES.md`.
   tuned (A23).
 - A17 (latency steps at multiples of about 40 ms) is open.
 
-## 12. Reproduction
+## 12. Original run procedure
+
+These steps describe the original benchmark environment. Paths under
+`harness/` and `raw/` refer to the internal run archive.
 
 1. Three instances as in section 5 in one subnet; `harness/user-data-stack.sh`
    installs Docker, sysstat and Python.
@@ -338,17 +342,12 @@ Full log with times: `ANOMALIES.md`.
 5. Tables: `python3 harness/extract.py raw` (every step) and
    `python3 harness/analyze.py raw` (summary, resources).
 
-## 13. Files
+## 13. Public files
 
 | File | Content |
 |---|---|
-| `REPORT-FINAL.md` | this report |
-| `final_tables.md` | per tool and case: top rate, hold, latency, startup, resources |
-| `tables.md` | every step of every tool and case |
-| `ANOMALIES.md` | method changes and anomalies with times and rechecks |
-| `bugs/BUG-01-...md` | reKuiper bug report draft (broker outage loss) |
-| `harness/` | all scripts and the generator source |
-| `raw/ex_A`, `raw/ex_B`, `raw/*.tgz` | every `summary.json`, `seconds.csv`, monitor file and log |
+| REPORT-FINAL.txt | This report |
+| final_tables.txt | Per-tool rates, hold results, latency, startup and resources |
 
 Cost: about $5.30 for the main run and rechecks, plus about $0.80 for the
 split-broker rerun, about $6.10 in total (estimate; AWS billing data lags by a
