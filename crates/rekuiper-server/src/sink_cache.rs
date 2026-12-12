@@ -334,10 +334,61 @@ impl SinkCache {
         self.front()?;
         self.head.front().map(|e| (e.admitted_ms, e.attempts))
     }
-    pub(crate) fn record_attempt(&mut self, n: u32) {
-        if let Some(entry) = self.head.front_mut() {
-            entry.attempts = n;
+    /// Reserve an attempt *before* issuing the side effect. A process crash
+    /// after this point can use up a slot, but cannot grant an extra send.
+    pub(crate) fn reserve_attempt(&mut self, n: u32) -> std::io::Result<()> {
+        let entry = self
+            .head
+            .front_mut()
+            .ok_or_else(|| std::io::Error::other("empty replay queue"))?;
+        if n != entry.attempts.saturating_add(1) {
+            return Err(std::io::Error::other("unexpected replay attempt number"));
         }
+        let Some(seq) = entry.page_seq else {
+            // Volatile entries cannot be restored after a crash. Graceful
+            // shutdown serializes their current attempt count.
+            entry.attempts = n;
+            return Ok(());
+        };
+        let mut updated = entry.clone();
+        updated.attempts = n;
+        let mut buf = Vec::new();
+        serde_json::to_writer(&mut buf, &updated)?;
+        buf.push(b'\n');
+        let first_len = buf.len() as u64;
+        // Only the remaining suffix belongs to this page. Replacing it
+        // also prevents already popped records from reappearing on reopen.
+        for item in self
+            .head
+            .iter()
+            .skip(1)
+            .take_while(|v| v.page_seq == Some(seq))
+        {
+            serde_json::to_writer(&mut buf, item)?;
+            buf.push(b'\n');
+        }
+        let (_, old_bytes) = self
+            .page_refs
+            .get(&seq)
+            .copied()
+            .ok_or_else(|| std::io::Error::other("missing replay page"))?;
+        let bytes = self
+            .bytes
+            .saturating_sub(old_bytes)
+            .saturating_add(buf.len() as u64);
+        if self.cfg.max_bytes.is_some_and(|limit| bytes > limit) {
+            return Err(std::io::Error::other(
+                "retry metadata exceeds cache byte limit",
+            ));
+        }
+        self.replace_page(seq, &buf, true)?;
+        self.bytes = bytes;
+        if let Some((_, size)) = self.page_refs.get_mut(&seq) {
+            *size = buf.len() as u64;
+        }
+        self.head[0].attempts = n;
+        self.head[0].bytes = first_len;
+        Ok(())
     }
     pub fn push(&mut self, record: StreamRecord) {
         self.try_push(record);
@@ -494,11 +545,24 @@ impl SinkCache {
             serde_json::to_writer(&mut buf, record).map_err(std::io::Error::other)?;
             buf.push(b'\n');
         }
+        self.replace_page(seq, &buf, false)
+    }
+
+    fn replace_page(&self, seq: u64, buf: &[u8], sync: bool) -> std::io::Result<()> {
         let tmp = self.dir.join(format!("page-{:020}.tmp", seq));
-        let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(&buf)?;
-        drop(file);
-        std::fs::rename(tmp, self.page_path(seq))
+        let result = (|| {
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(buf)?;
+            if sync {
+                file.sync_all()?;
+            }
+            drop(file);
+            std::fs::rename(&tmp, self.page_path(seq))
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(tmp);
+        }
+        result
     }
 
     fn drop_oldest_page(&mut self) -> bool {
@@ -1243,6 +1307,52 @@ mod tests {
         assert!(!resend_copy(&c, &r).data.contains_key("resent"));
         c.indicator_field = Some("resent".to_string());
         assert_eq!(resend_copy(&c, &r).data["resent"], json!(true));
+    }
+
+    #[test]
+    fn replay_attempts_survive_repeated_crashes_before_ack() {
+        let dir = temp_dir("attempt-crash");
+        let conf = cfg(1, 12, 3);
+        let mut cache = SinkCache::open(conf.clone(), dir.clone());
+        for i in 0..4 {
+            cache.first_attempt = Some(123456);
+            cache.push(rec(i));
+        }
+        cache.pop_front();
+        cache.pop_front();
+        for n in 2..=3 {
+            assert_eq!(cache.front().unwrap().data["seq"], 2);
+            cache.reserve_attempt(n).unwrap();
+            let bytes = cache.bytes;
+            drop(cache); // no close, no acknowledgement
+            cache = SinkCache::open(conf.clone(), dir.clone());
+            assert_eq!(cache.bytes, bytes);
+            assert_eq!(cache.attempt_info(), Some((123456, n)));
+        }
+        assert_eq!(cache.pop_front().unwrap().data["seq"], 2);
+        assert_eq!(cache.attempt_info(), Some((123456, 1)));
+        assert_eq!(cache.pop_front().unwrap().data["seq"], 3);
+        assert_eq!(cache.bytes, 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn failed_page_replacement_does_not_consume_an_attempt() {
+        let dir = temp_dir("attempt-fail");
+        let conf = cfg(1, 4, 1);
+        let mut cache = SinkCache::open(conf.clone(), dir.clone());
+        cache.push(rec(0));
+        cache.push(rec(1));
+        cache.pop_front();
+        let before = cache.attempt_info();
+        let seq = cache.head[0].page_seq.unwrap();
+        std::fs::create_dir(dir.join(format!("page-{seq:020}.tmp"))).unwrap();
+        assert!(cache.reserve_attempt(1).is_err());
+        assert_eq!(cache.attempt_info(), before);
+        drop(cache);
+        let mut cache = SinkCache::open(conf, dir.clone());
+        assert_eq!(cache.attempt_info(), before);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

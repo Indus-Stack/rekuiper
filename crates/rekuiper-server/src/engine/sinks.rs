@@ -1444,6 +1444,19 @@ async fn send_with_budget(
         );
     while attempts < policy.max_attempts && Instant::now() < deadline {
         attempts += 1;
+        if rt.replay {
+            if let Some(cache) = rt.cache.as_mut() {
+                if let Err(e) = cache.reserve_attempt(attempts) {
+                    rt.retry_at = Instant::now() + RESEND_RETRY_BACKOFF;
+                    return Err(SendError::Retry(format!(
+                        "cannot persist replay attempt: {e}"
+                    )));
+                }
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+        }
         if attempts > 1 {
             rt.stats.retried.fetch_add(1, Relaxed);
         }
@@ -1468,9 +1481,7 @@ async fn send_with_budget(
             break;
         }
         if let Some(cache) = rt.cache.as_mut() {
-            if rt.replay {
-                cache.record_attempt(attempts);
-            } else {
+            if !rt.replay {
                 cache.first_attempt = Some(start_ms);
             }
             rt.retry_at = rt.retry_at.max(Instant::now() + delay);
@@ -3312,5 +3323,65 @@ pub(crate) async fn enqueue_sink_record(
                 Err(_) => false,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod replay_budget_tests {
+    use super::super::delivery::Budget;
+    use super::*;
+    use serde_json::json;
+    use std::sync::atomic::Ordering::Relaxed;
+    #[tokio::test]
+    async fn restored_attempt_limit_prevents_another_send() {
+        use crate::sink_cache::{CacheConfig, SinkCache};
+        let config = CacheConfig {
+            memory_threshold: 1,
+            max_disk: 2,
+            page_size: 1,
+            ..Default::default()
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "rk-replay-limit-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut cache = SinkCache::open(config.clone(), dir.clone());
+        let row = StreamRecord::new(HashMap::from([("seq".to_owned(), json!(1))]));
+        cache.push(row.clone());
+        cache.push(row.clone());
+        cache.pop_front();
+        let actions = vec![HashMap::from([("nop".into(), json!({}))])];
+        let bus = StreamBus::new();
+        let manager = RuleManager::new(bus.clone());
+        let client = reqwest::Client::new();
+        let ctx = SinkContext {
+            rule_id: "reopen",
+            rule_mgr: &manager,
+            stream_bus: &bus,
+            http_client: &client,
+            enable_private_net: false,
+            dlq_router: None,
+        };
+        // Simulate death between the connector return and cache.pop_front().
+        for attempt in 1..=3 {
+            let action = prepare_actions(&actions, "reopen", &Arc::default(), None).remove(0);
+            let mut rt = ActionRuntime::new(action, Some(cache));
+            rt.replay = true;
+            rt.budget = Some(
+                Budget::parse(&json!({"maxAttempts":2,"deadlineMs":60000,"attemptTimeoutMs":1000}))
+                    .unwrap(),
+            );
+            let result = send_action(&mut rt, &row, None, &ctx, &mut HashMap::new()).await;
+            assert_eq!(result.is_ok(), attempt <= 2);
+            assert_eq!(rt.stats.exhausted.load(Relaxed), u64::from(attempt == 3));
+            drop(rt);
+            cache = SinkCache::open(config.clone(), dir.clone());
+            assert_eq!(cache.attempt_info().unwrap().1, attempt.min(2));
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

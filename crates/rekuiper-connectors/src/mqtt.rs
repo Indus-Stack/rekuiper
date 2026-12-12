@@ -552,44 +552,75 @@ pub(crate) fn mqtt_options(config: &MqttConfig) -> Result<MqttOptions> {
     Ok(opts)
 }
 
-/// A recently healthy route needs to resubscribe before publishers drain their
-/// buffered QoS 0 inputs. Stagger short retries per connection, then revert
-/// to the normal interval if the endpoint stays unavailable.
+/// All MQTT drivers in this process share a FIFO retry gate. First
+/// connections bypass it. Only sleep while holding the turn, never perform
+/// network I/O. Cancelled waiters leave no reservations behind.
+struct RetryGate(tokio::sync::Mutex<Option<tokio::time::Instant>>);
+static RETRIES: RetryGate = RetryGate(tokio::sync::Mutex::const_new(None));
+
+impl RetryGate {
+    async fn turn(&self) {
+        let mut next = self.0.lock().await;
+        if let Some(at) = *next {
+            tokio::time::sleep_until(at).await;
+        }
+        *next = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(8));
+    }
+}
+
 struct MqttReconnect {
     established: bool,
     first_error: Option<std::time::Instant>,
-    short_delay: std::time::Duration,
+    failures: u32,
+    jitter: std::hash::RandomState,
 }
 
 impl MqttReconnect {
     fn new() -> Self {
-        use std::hash::{BuildHasher, RandomState};
-        let jitter_ms = RandomState::new().hash_one(()) % 25;
         Self {
             established: false,
             first_error: None,
-            short_delay: std::time::Duration::from_millis(25 + jitter_ms),
+            failures: 0,
+            jitter: std::hash::RandomState::new(),
         }
     }
 
     fn connected(&mut self) {
         self.established = true;
         self.first_error = None;
+        self.failures = 0;
+    }
+
+    async fn wait(&mut self) {
+        tokio::time::sleep(self.delay(std::time::Instant::now())).await;
+        RETRIES.turn().await;
     }
 
     fn delay(&mut self, now: std::time::Instant) -> std::time::Duration {
-        if self.established {
-            let since = self.first_error.get_or_insert(now);
-            if now.duration_since(*since) < std::time::Duration::from_secs(30) {
-                return self.short_delay;
-            }
+        use std::hash::BuildHasher;
+        use std::time::Duration;
+        if !self.established {
+            return Duration::from_secs(1);
         }
-        std::time::Duration::from_secs(1)
+        let since = self.first_error.get_or_insert(now);
+        let elapsed = now.duration_since(*since);
+        let n = self.failures;
+        self.failures = n.saturating_add(1);
+        let (base, spread) = if elapsed >= Duration::from_secs(30) {
+            (1000, 250)
+        } else {
+            match n {
+                0 | 1 => (6, 6),
+                _ => (12, 8),
+            }
+        };
+        Duration::from_millis(base + self.jitter.hash_one(n) % spread)
     }
 }
 
 #[derive(Default)]
 struct SinkConnection {
+    reconnect_grace: std::sync::atomic::AtomicBool,
     stats: Arc<rekuiper_core::DeliveryStats>,
     connack: tokio::sync::Notify,
 }
@@ -604,6 +635,7 @@ fn spawn_event_loop_driver(mut eventloop: rumqttc::EventLoop, connected: Arc<Sin
         loop {
             match eventloop.poll().await {
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                    connected.reconnect_grace.store(true, Relaxed);
                     if retry.established {
                         connected.stats.reconnects.fetch_add(1, Relaxed);
                     }
@@ -624,7 +656,7 @@ fn spawn_event_loop_driver(mut eventloop: rumqttc::EventLoop, connected: Arc<Sin
                     if retry.first_error.is_none() {
                         tracing::warn!("MQTT event loop error: {}", e);
                     }
-                    tokio::time::sleep(retry.delay(std::time::Instant::now())).await;
+                    retry.wait().await;
                 }
             }
         }
@@ -700,13 +732,22 @@ impl MqttSink {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// A fresh sink waits briefly for its first connection; afterwards a
-    /// disconnected sink fails immediately.
+    /// Allow one short wait per lost local session. A source can resume
+    /// just ahead of its output during broker recovery. Further sends on
+    /// the same outage fail immediately so the cache can take over.
     async fn ensure_connected(&self) -> Result<()> {
         if self.is_connected() {
             return Ok(());
         }
-        let deadline = tokio::time::Instant::from_std(self.created + MQTT_SINK_CONNECT_GRACE);
+        let deadline = if self
+            .connected
+            .reconnect_grace
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            tokio::time::Instant::now() + std::time::Duration::from_millis(50)
+        } else {
+            tokio::time::Instant::from_std(self.created + MQTT_SINK_CONNECT_GRACE)
+        };
         loop {
             // Register before checking to catch a CONNACK arriving between
             // the check and the await, including for concurrent first sends.
@@ -1082,14 +1123,15 @@ pub(crate) fn drain_buffered_publishes_with_cache(
     );
 }
 
-/// Subscribe to every configured topic in one SUBSCRIBE packet.
-fn accepted(ack: &rumqttc::SubAck, expected: usize) -> bool {
+/// MQTT 3.1.1 permits a lower grant per filter. Require every requested
+/// subscription before declaring the source ready.
+fn accepted(ack: &rumqttc::SubAck, expected: usize, requested: rumqttc::QoS) -> bool {
     expected > 0
         && ack.return_codes.len() == expected
         && ack
             .return_codes
             .iter()
-            .all(|code| !matches!(code, rumqttc::SubscribeReasonCode::Failure))
+            .all(|code| matches!(code, rumqttc::SubscribeReasonCode::Success(granted) if *granted == requested))
 }
 
 async fn subscribe_topics(client: &AsyncClient, config: &MqttConfig) -> Result<()> {
@@ -1246,9 +1288,9 @@ impl MqttSource {
                                 }
                             }
                             Ok(Event::Incoming(Packet::SubAck(ack))) => {
-                                subscribed=accepted(&ack,self.config.topics().len());
+                                subscribed=accepted(&ack,self.config.topics().len(),self.config.qos_level());
                                 if let Some(ref cb)=self.status_callback {
-                                    cb(&self.config.topic,"mqtt",if subscribed {"subscribed"} else {"rejected"},None);
+                                    cb(&self.config.topic,"mqtt",if subscribed {"subscribed"} else {"rejected"},if subscribed {None} else {Some("Broker did not grant requested QoS on every topic")});
                                 }
                                 if !subscribed {
                                     if let Some(counters)=self.rule_counters.as_deref(){counters.inc_exceptions(1);}
@@ -1264,7 +1306,7 @@ impl MqttSource {
                                     }
                                 }
                                 if let Some(counters) = self.rule_counters.as_deref() { counters.inc_exceptions(1); }
-                                tokio::time::sleep(retry.delay(std::time::Instant::now())).await;
+                                retry.wait().await;
                             }
                         }
                     }
@@ -1327,8 +1369,8 @@ impl MqttSource {
                     }
                 }
                 Ok(Event::Incoming(Packet::SubAck(ack))) => {
-                    if !accepted(&ack, self.config.topics().len()) {
-                        bail!("MQTT subscription rejected");
+                    if !accepted(&ack, self.config.topics().len(), self.config.qos_level()) {
+                        bail!("MQTT subscription rejected or requested QoS not granted for all topics");
                     }
                     subscribed = true;
                 }
@@ -1340,7 +1382,7 @@ impl MqttSource {
                     if let Some(counters) = self.rule_counters.as_deref() {
                         counters.inc_exceptions(1);
                     }
-                    tokio::time::sleep(retry.delay(std::time::Instant::now())).await;
+                    retry.wait().await;
                 }
             }
         }
@@ -1358,14 +1400,61 @@ mod reconnect_tests {
         let start = Instant::now();
         assert_eq!(retry.delay(start), Duration::from_secs(1));
         retry.connected();
-        let short = retry.delay(start);
-        assert!((Duration::from_millis(25)..Duration::from_millis(50)).contains(&short));
-        assert_eq!(retry.delay(start + Duration::from_secs(10)), short);
-        assert_eq!(
-            retry.delay(start + Duration::from_secs(30)),
-            Duration::from_secs(1)
-        );
+        for _ in 0..2 {
+            assert!((6..12).contains(&retry.delay(start).as_millis()));
+        }
+        assert!((12..20).contains(&retry.delay(start).as_millis()));
+        assert!((1000..1250).contains(&retry.delay(start + Duration::from_secs(30)).as_millis()));
         retry.connected();
-        assert_eq!(retry.delay(start + Duration::from_secs(120)), short);
+        assert!((6..12).contains(&retry.delay(start + Duration::from_secs(120)).as_millis()));
+    }
+
+    #[tokio::test]
+    async fn retry_gate_spaces_concurrent_drivers_and_survives_cancelled_waiters() {
+        let gate = std::sync::Arc::new(super::RetryGate(tokio::sync::Mutex::new(None)));
+        let mut tasks = tokio::task::JoinSet::new();
+        let start = Instant::now();
+        for i in 0..34 {
+            let gate = gate.clone();
+            let handle = tasks.spawn(async move {
+                gate.turn().await;
+            });
+            if i == 1 || i == 20 {
+                handle.abort();
+            }
+        }
+        let mut admitted = 0;
+        while let Some(result) = tasks.join_next().await {
+            if result.is_ok() {
+                admitted += 1;
+            }
+        }
+        assert_eq!(admitted, 32);
+        assert!(start.elapsed() >= Duration::from_millis(31 * 8));
+    }
+
+    #[test]
+    fn suback_requires_all_filters_at_requested_qos() {
+        use rumqttc::{QoS::*, SubAck, SubscribeReasonCode::*};
+        let ack = |codes| SubAck {
+            pkid: 1,
+            return_codes: codes,
+        };
+        for qos in [AtLeastOnce, ExactlyOnce] {
+            assert!(super::accepted(
+                &ack(vec![Success(qos), Success(qos)]),
+                2,
+                qos
+            ));
+            for grant in [Success(AtMostOnce), Failure] {
+                assert!(!super::accepted(&ack(vec![Success(qos), grant]), 2, qos));
+            }
+            assert!(!super::accepted(&ack(vec![Success(qos)]), 2, qos));
+        }
+        assert!(!super::accepted(
+            &ack(vec![Success(AtLeastOnce)]),
+            1,
+            ExactlyOnce
+        ));
     }
 }

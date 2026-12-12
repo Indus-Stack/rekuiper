@@ -177,49 +177,51 @@ async fn subscription_is_only_ready_after_suback_and_session_resume() {
     use rekuiper_connectors::MqttSource;
     use rekuiper_core::StreamBus;
     timeout(Duration::from_secs(8), async {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let config = MqttConfig {
-            server: format!("tcp://{}", listener.local_addr().unwrap()),
-            topic: "in".into(),
-            client_id: Some("stable-in".into()),
-            clean_session: Some(false),
-            qos: 1,
-            ..Default::default()
-        };
-        let (notify, mut states) = tokio::sync::mpsc::unbounded_channel::<String>();
-        let (_stop, cancel) = tokio::sync::watch::channel(false);
-        let task = MqttSource::new(config, StreamBus::new().get_or_create("s"))
-            .with_status_callback(Some(Arc::new(move |_, _, status, _| {
-                let _ = notify.send(status.to_string());
-            })))
-            .spawn(cancel);
-        assert_eq!(states.recv().await.unwrap(), "connecting");
-        let mut s = accept(&listener, false).await;
-        assert_eq!(states.recv().await.unwrap(), "connected");
-        let (tag, body) = frame(&mut s).await;
-        assert_eq!(tag, 0x82);
-        assert!(states.try_recv().is_err());
-        s.write_all(&[0x90, 3, body[0], body[1], 1]).await.unwrap();
-        assert_eq!(states.recv().await.unwrap(), "subscribed");
-        drop(s);
-        assert_eq!(states.recv().await.unwrap(), "disconnected");
-        let mut resumed = accept(&listener, true).await;
-        assert_eq!(states.recv().await.unwrap(), "subscribed");
-        assert!(timeout(Duration::from_millis(150), resumed.read_u8())
-            .await
-            .is_err());
-        drop(resumed);
-        assert_eq!(states.recv().await.unwrap(), "disconnected");
-        let mut expired = accept(&listener, false).await;
-        assert_eq!(states.recv().await.unwrap(), "connected");
-        let (tag, body) = frame(&mut expired).await;
-        assert_eq!(tag, 0x82);
-        expired
-            .write_all(&[0x90, 3, body[0], body[1], 0x80])
-            .await
-            .unwrap();
-        assert_eq!(states.recv().await.unwrap(), "rejected");
-        task.await.unwrap();
+        for denied in [0x80, 0] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let config = MqttConfig {
+                server: format!("tcp://{}", listener.local_addr().unwrap()),
+                topic: "in".into(),
+                client_id: Some("stable-in".into()),
+                clean_session: Some(false),
+                qos: 1,
+                ..Default::default()
+            };
+            let (notify, mut states) = tokio::sync::mpsc::unbounded_channel::<String>();
+            let (_stop, cancel) = tokio::sync::watch::channel(false);
+            let task = MqttSource::new(config, StreamBus::new().get_or_create("s"))
+                .with_status_callback(Some(Arc::new(move |_, _, status, _| {
+                    let _ = notify.send(status.to_string());
+                })))
+                .spawn(cancel);
+            assert_eq!(states.recv().await.unwrap(), "connecting");
+            let mut s = accept(&listener, false).await;
+            assert_eq!(states.recv().await.unwrap(), "connected");
+            let (tag, body) = frame(&mut s).await;
+            assert_eq!(tag, 0x82);
+            assert!(states.try_recv().is_err());
+            s.write_all(&[0x90, 3, body[0], body[1], 1]).await.unwrap();
+            assert_eq!(states.recv().await.unwrap(), "subscribed");
+            drop(s);
+            assert_eq!(states.recv().await.unwrap(), "disconnected");
+            let mut resumed = accept(&listener, true).await;
+            assert_eq!(states.recv().await.unwrap(), "subscribed");
+            assert!(timeout(Duration::from_millis(150), resumed.read_u8())
+                .await
+                .is_err());
+            drop(resumed);
+            assert_eq!(states.recv().await.unwrap(), "disconnected");
+            let mut expired = accept(&listener, false).await;
+            assert_eq!(states.recv().await.unwrap(), "connected");
+            let (tag, body) = frame(&mut expired).await;
+            assert_eq!(tag, 0x82);
+            expired
+                .write_all(&[0x90, 3, body[0], body[1], denied])
+                .await
+                .unwrap();
+            assert_eq!(states.recv().await.unwrap(), "rejected");
+            task.await.unwrap();
+        }
     })
     .await
     .unwrap();

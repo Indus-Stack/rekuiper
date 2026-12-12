@@ -40,6 +40,11 @@ counters once per minute during this stage. It stops on the first failure.
   unknown. Retrying may duplicate a delivery. Use stable, distinct client IDs
   for persistent sessions. A running source resumes a known subscription only
   when the broker reports the previous session. A fresh source subscribes again.
+  A refused filter or a lower QoS grant fails the subscription. Check broker
+  permissions and the configured QoS before restarting the rule.
+  Reconnect attempts share one FIFO gate per process with 8 ms between
+  admissions. Initial connections bypass this gate. An unconfirmed sink
+  allows a single 50 ms recovery wait after a connected session drops.
 - `branchQueueSize` opts SQL fan-out into independent bounded queues. A full
   branch drops its newest input. The rule counts admission to all branches.
   Per-action counters show the later outcomes. Queued work is volatile and
@@ -53,6 +58,9 @@ counters once per minute during this stage. It stops on the first failure.
   and `attemptTimeoutMs`. Optional `initialBackoffMs`, `maxBackoffMs` and
   `jitterRatio` control pacing. Use idempotent destinations for retries.
   HTTP 408, 429 and server errors may retry within the remaining deadline.
+  Disk replay reserves an attempt by atomically replacing the remaining page
+  before sending. A process crash can consume a slot before the request leaves.
+  Failed writes defer replay. Volatile entries retain the existing RAM limits.
 
 ## Suggested alerts
 

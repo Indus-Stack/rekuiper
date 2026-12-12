@@ -135,8 +135,11 @@ pub(super) fn start(
                     Ok(_)=>{}
                     Err(_)=>{
                         stats.online.store(false,Release);
-                        let delay=retry.delay(std::time::Instant::now());
-                        tokio::time::sleep(delay.min(deadline.map(|d|d.saturating_duration_since(Instant::now())).unwrap_or(delay))).await;
+                        if let Some(end)=deadline {
+                            let _=timeout_at(end,retry.wait()).await;
+                        } else {
+                            retry.wait().await;
+                        }
                     }
                 }
             }
