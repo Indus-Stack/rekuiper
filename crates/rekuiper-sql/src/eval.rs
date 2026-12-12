@@ -1093,8 +1093,13 @@ impl Evaluator {
     #[inline]
     fn try_eval_numeric_fast<R: RowLookup + ?Sized>(expr: &Expr, record: &R) -> Option<Value> {
         #[inline]
-        fn eval_f64<R: RowLookup + ?Sized>(e: &Expr, rec: &R, all_i64: &mut bool) -> Option<f64> {
-            match e {
+        fn eval_f64<R: RowLookup + ?Sized>(
+            e: &Expr,
+            rec: &R,
+            all_i64: &mut bool,
+            exact: &mut bool,
+        ) -> Option<f64> {
+            let result = match e {
                 Expr::Literal(v) => {
                     if !v.is_i64() {
                         *all_i64 = false;
@@ -1109,8 +1114,8 @@ impl Evaluator {
                     v.as_f64()
                 }
                 Expr::BinaryOp { left, op, right } => {
-                    let l = eval_f64(left, rec, all_i64)?;
-                    let r = eval_f64(right, rec, all_i64)?;
+                    let l = eval_f64(left, rec, all_i64, exact)?;
+                    let r = eval_f64(right, rec, all_i64, exact)?;
                     match op {
                         BinaryOperator::Add => Some(l + r),
                         BinaryOperator::Sub => Some(l - r),
@@ -1127,7 +1132,11 @@ impl Evaluator {
                     }
                 }
                 _ => None,
-            }
+            }?;
+            // Every operand and intermediate must be strictly inside the
+            // exact integer range. A large product can cancel back to zero.
+            *exact &= result.abs() < 9_007_199_254_740_992.0;
+            Some(result)
         }
 
         if !matches!(
@@ -1143,7 +1152,11 @@ impl Evaluator {
             return None;
         }
         let mut all_i64 = true;
-        let res = eval_f64(expr, record, &mut all_i64)?;
+        let mut exact = true;
+        let res = eval_f64(expr, record, &mut all_i64, &mut exact)?;
+        if all_i64 && exact {
+            return Some(Value::from(res as i64));
+        }
         if !res.is_finite() {
             return None;
         }
@@ -1418,7 +1431,12 @@ impl Evaluator {
             return Self::eval_select_stateful_with_names(stmt, field_names, record, state)
                 .map(|opt| opt.map(rekuiper_core::model::SharedMap::from));
         }
-        let mut arc = rekuiper_core::model::SharedMap::take_output_arc(stmt.fields.len());
+        // A pool miss used to allocate an empty map only to discard it
+        // when the full projection allocated its own map.
+        let Some(mut arc) = rekuiper_core::model::SharedMap::try_take_output_arc() else {
+            return Self::eval_select_stateful_with_names(stmt, field_names, record, state)
+                .map(|opt| opt.map(rekuiper_core::model::SharedMap::from));
+        };
         let output = Arc::make_mut(&mut arc);
 
         if output.len() == field_names.len() {

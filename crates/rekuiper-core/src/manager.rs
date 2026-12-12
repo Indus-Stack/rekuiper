@@ -502,6 +502,15 @@ impl LatencyTracker {
     }
 }
 
+/// Live bounds for the optional ordered SQL batch owned by this rule.
+#[derive(Debug, Default)]
+pub struct ExecutionMetrics {
+    pub plan: Option<Value>,
+    pub active: Option<(std::time::Instant, usize, usize)>,
+    pub peak_lanes: usize,
+    pub parallel_batches: u64,
+}
+
 /// Per-rule atomic counters. Rule tasks hold an `Arc<RuleCounters>` cloned at
 /// spawn time, so the hot path never takes the global rules-map lock: counts
 /// are bumped lock-free and mirrored into the status snapshot.
@@ -523,11 +532,13 @@ pub struct RuleCounters {
     pub source_latency: LatencyTracker,
     pub op_latency: LatencyTracker,
     pub sink_latency: LatencyTracker,
+    pub execution: RwLock<ExecutionMetrics>,
 }
 
 impl Default for RuleCounters {
     fn default() -> Self {
         Self {
+            execution: RwLock::default(),
             source_in: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             sink_out: std::sync::atomic::AtomicU64::new(0),
             exceptions: std::sync::atomic::AtomicU64::new(0),

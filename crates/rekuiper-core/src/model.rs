@@ -98,11 +98,16 @@ impl SharedMap {
 
     #[inline(always)]
     pub fn take_output_arc(cap: usize) -> Arc<IndexMap<String, Value>> {
+        Self::try_take_output_arc().unwrap_or_else(|| Arc::new(IndexMap::with_capacity(cap)))
+    }
+
+    /// Reuse a projection buffer only when one is already available.
+    #[inline]
+    pub fn try_take_output_arc() -> Option<Arc<IndexMap<String, Value>>> {
         TLS_OUTPUT_POOL
             .try_with(|pool| pool.borrow_mut().pop())
             .ok()
             .flatten()
-            .unwrap_or_else(|| Arc::new(IndexMap::with_capacity(cap)))
     }
 
     #[inline(always)]
