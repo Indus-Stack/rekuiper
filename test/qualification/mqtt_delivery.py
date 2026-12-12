@@ -192,7 +192,13 @@ def profile(args, name, clean, root, cid, port, tls, gate):
     observer = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=tag+"-probe")
     observer.reconnect_delay_set(1, 2)
     observer.on_connect = lambda client, *_: client.subscribe(topic+"/out", qos=1)
-    observer.on_subscribe = lambda *_: subscribed.set()
+    def subscription(_, __, ___, reasons, properties):
+        if not reasons or any(code.is_failure for code in reasons):
+            bad.append("observer subscription rejected")
+            return
+        subscribed.set()
+
+    observer.on_subscribe = subscription
     observer.on_disconnect = lambda *_: subscribed.clear()
 
     def on_message(_, __, message):
@@ -206,9 +212,12 @@ def profile(args, name, clean, root, cid, port, tls, gate):
         received[i] += 1
     observer.on_message = on_message
 
-    def status():
+    def rule_status():
         with urllib.request.urlopen(f"http://127.0.0.1:{api}/rules/r/status", timeout=2) as r:
-            return json.load(r)["delivery"]
+            return json.load(r)
+
+    def status():
+        return rule_status()["delivery"]
 
     def ready():
         if proc.poll() is not None:
@@ -216,12 +225,18 @@ def profile(args, name, clean, root, cid, port, tls, gate):
         state = status()
         return state["inputSubscribed"] and state["outputReady"] and subscribed.is_set()
 
+    def publish(data):
+        sent = observer.publish(topic+"/in", data, qos=1)
+        sent.wait_for_publish(timeout=5)
+        if not sent.is_published():
+            raise TimeoutError("input publish not acknowledged")
+
     def send_batch(start):
         window[:] = [start, start + args.count - 1]
-        observer.publish(topic+"/in", b"{malformed", qos=1).wait_for_publish(timeout=5)
+        publish(b"{malformed")
         for seq in range(start, start + args.count):
             data = json.dumps({"seq": seq, "pad": "x" * (1 + seq % 1000)})
-            observer.publish(topic+"/in", data, qos=1).wait_for_publish(timeout=5)
+            publish(data)
         wait(lambda: all(received[i] for i in range(start,start+args.count)), "missing sequence", 30)
         wait(lambda: status()["destinations"][0]["queued"] == 0, "backlog")
         if bad or any(n != 1 for n in received.values()) or len(received) != args.count:
@@ -235,7 +250,7 @@ def profile(args, name, clean, root, cid, port, tls, gate):
         wait(lambda: status()["outputReady"] is False, "output still ready")
         for i in range(start, start + 30):
             data = json.dumps({"seq": i, "pad": "x" * (1 + i % 1000)})
-            observer.publish(topic+"/in", data, qos=1).wait_for_publish(timeout=5)
+            publish(data)
         dest = lambda: status()["destinations"][0]
         wait(lambda: dest()["overflow"] == 20, "unexpected overflow count", 12)
         full = dest()
@@ -318,7 +333,12 @@ def profile(args, name, clean, root, cid, port, tls, gate):
             report(broker=name, clean=clean, stage="complete", verified=n - rejected,
                    rejected=rejected, duplicate=0, mtls=bool(tls))
         except Exception as error:
-            report(broker=name, clean=clean, failure=str(error),
+            try:
+                snapshot = rule_status()
+            except (OSError, ValueError):
+                snapshot = None
+            report(broker=name, clean=clean, failure=str(error), rule=snapshot,
+                   observer_subscribed=subscribed.is_set(), invalid=len(bad), window=window,
                    unique=len(received), duplicates=sum(received.values())-len(received))
             log.flush()
             print((root / "server.log").read_text()[-1800:], file=sys.stderr)
