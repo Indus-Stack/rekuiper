@@ -1173,6 +1173,10 @@ pub(crate) fn action_cache_configs(actions: &[HashMap<String, Value>]) -> Vec<Op
 /// Per-action sink state that lives as long as the rule's sink worker:
 /// persistent connections and the offline cache.
 pub(crate) struct ActionRuntime {
+    pub(crate) stats: Arc<rekuiper_core::DeliveryStats>,
+    pub(crate) budget: Option<super::delivery::Budget>,
+    replay: bool,
+
     pub(crate) action: PreparedAction,
     pub(crate) mqtt: Option<MqttSink>,
     pub(crate) sql: Option<SqlSink>,
@@ -1194,6 +1198,9 @@ pub(crate) struct ActionRuntime {
 impl ActionRuntime {
     pub(crate) fn new(action: PreparedAction, cache: Option<SinkCache>) -> Self {
         Self {
+            stats: Arc::default(),
+            budget: None,
+            replay: false,
             action,
             mqtt: None,
             sql: None,
@@ -1227,6 +1234,7 @@ pub(crate) struct SinkContext<'a> {
 pub(crate) enum SendError {
     /// Destination unreachable (network, broker, database): cacheable.
     Retry(String),
+    RetryAfter(String, std::time::Duration),
     /// The record can never be delivered as configured.
     Permanent(String),
     /// Dropped by policy and already accounted by the action.
@@ -1348,10 +1356,27 @@ async fn execute_rest_request(
             if status.is_success() {
                 Ok(())
             } else if status.as_u16() == 408 || status.as_u16() == 429 || status.is_server_error() {
-                Err(SendError::Retry(format!(
-                    "rest action HTTP transient error {}: {}",
-                    status, final_url
-                )))
+                let message = format!("rest action HTTP transient error {}", status);
+                let hint = resp
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| {
+                        v.trim()
+                            .parse::<u64>()
+                            .ok()
+                            .map(std::time::Duration::from_secs)
+                            .or_else(|| {
+                                httpdate::parse_http_date(v)
+                                    .ok()?
+                                    .duration_since(std::time::SystemTime::now())
+                                    .ok()
+                            })
+                    });
+                Err(match hint {
+                    Some(delay) => SendError::RetryAfter(message, delay),
+                    None => SendError::Retry(message),
+                })
             } else {
                 Err(SendError::Permanent(format!(
                     "rest action HTTP client error {}: {}",
@@ -1369,6 +1394,97 @@ async fn execute_rest_request(
 /// instead of deadlocking against the rule's own input queue. `destination`
 /// overrides the MQTT topic / REST URL (cache `resendDestination`).
 pub(crate) async fn send_action(
+    rt: &mut ActionRuntime,
+    output: &StreamRecord,
+    destination: Option<&str>,
+    ctx: &SinkContext<'_>,
+    files: &mut std::collections::HashMap<std::path::PathBuf, FileBatchWriter>,
+) -> Result<(), SendError> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let result = send_with_budget(rt, output, destination, ctx, files).await;
+    if result.is_ok() {
+        rt.stats.delivered.fetch_add(1, Relaxed);
+    } else {
+        rt.stats.failed.fetch_add(1, Relaxed);
+    }
+    if !rt.stats.mqtt.load(Relaxed) {
+        rt.stats.online.store(result.is_ok(), Relaxed);
+    }
+    result
+}
+
+async fn send_with_budget(
+    rt: &mut ActionRuntime,
+    output: &StreamRecord,
+    destination: Option<&str>,
+    ctx: &SinkContext<'_>,
+    files: &mut std::collections::HashMap<std::path::PathBuf, FileBatchWriter>,
+) -> Result<(), SendError> {
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::Duration;
+    use tokio::time::{timeout_at, Instant};
+    let Some(policy) = rt.budget.clone() else {
+        return send_once(rt, output, destination, ctx, files).await;
+    };
+    let now = Instant::now();
+    let start_ms = rekuiper_core::contracts::clock::wall_time_millis().max(0) as u64;
+    let (admitted, mut attempts) = if rt.replay {
+        rt.cache
+            .as_mut()
+            .and_then(|c| c.attempt_info())
+            .unwrap_or((start_ms, 0))
+    } else {
+        (start_ms, 0)
+    };
+    let deadline = now
+        + Duration::from_millis(
+            policy
+                .deadline_ms
+                .saturating_sub(start_ms.saturating_sub(admitted)),
+        );
+    while attempts < policy.max_attempts && Instant::now() < deadline {
+        attempts += 1;
+        if attempts > 1 {
+            rt.stats.retried.fetch_add(1, Relaxed);
+        }
+        let end = deadline.min(Instant::now() + Duration::from_millis(policy.attempt_timeout_ms));
+        let result = timeout_at(end, send_once(rt, output, destination, ctx, files))
+            .await
+            .unwrap_or_else(|_| {
+                Err(SendError::Retry(
+                    "delivery attempt timed out; completion unknown".into(),
+                ))
+            });
+        let hint = match &result {
+            Err(SendError::RetryAfter(_, d)) => Some(*d),
+            Err(SendError::Retry(_)) => None,
+            _ => return result,
+        };
+        if attempts >= policy.max_attempts {
+            break;
+        }
+        let delay = policy.delay(attempts - 1, hint);
+        if delay >= deadline.saturating_duration_since(Instant::now()) {
+            break;
+        }
+        if let Some(cache) = rt.cache.as_mut() {
+            if rt.replay {
+                cache.record_attempt(attempts);
+            } else {
+                cache.first_attempt = Some(start_ms);
+            }
+            rt.retry_at = rt.retry_at.max(Instant::now() + delay);
+            return result;
+        }
+        tokio::time::sleep(delay).await;
+    }
+    rt.stats.exhausted.fetch_add(1, Relaxed);
+    Err(SendError::Permanent(format!(
+        "retry budget exhausted after {attempts} attempts; delivery unconfirmed"
+    )))
+}
+
+async fn send_once(
     rt: &mut ActionRuntime,
     output: &StreamRecord,
     destination: Option<&str>,
@@ -1636,9 +1752,10 @@ pub(crate) async fn send_action(
             delimiter,
         } => {
             if rt.mqtt.is_none() {
-                let sink = MqttSink::new((**config).clone()).map_err(|e| {
-                    SendError::Permanent(format!("mqtt action configuration invalid: {}", e))
-                })?;
+                let sink =
+                    MqttSink::with_stats((**config).clone(), rt.stats.clone()).map_err(|e| {
+                        SendError::Permanent(format!("mqtt action configuration invalid: {}", e))
+                    })?;
                 rt.mqtt = Some(sink);
             }
             let Some(sink) = rt.mqtt.as_ref() else {
@@ -2015,9 +2132,10 @@ pub(crate) async fn send_action(
             template,
         } => {
             if rt.mqtt.is_none() {
-                let sink = MqttSink::new((**config).clone()).map_err(|e| {
-                    SendError::Permanent(format!("edgex action configuration invalid: {}", e))
-                })?;
+                let sink =
+                    MqttSink::with_stats((**config).clone(), rt.stats.clone()).map_err(|e| {
+                        SendError::Permanent(format!("edgex action configuration invalid: {}", e))
+                    })?;
                 rt.mqtt = Some(sink);
             }
             let Some(sink) = rt.mqtt.as_ref() else {
@@ -2596,7 +2714,7 @@ pub(crate) fn report_send_error(
     cached: bool,
 ) {
     let msg = match err {
-        SendError::Retry(m) | SendError::Permanent(m) => m,
+        SendError::RetryAfter(m, _) | SendError::Retry(m) | SendError::Permanent(m) => m,
         SendError::Dropped => return,
     };
     ctx.rule_mgr.record_exception(ctx.rule_id, msg);
@@ -2621,6 +2739,16 @@ pub(crate) fn report_send_error(
 /// Publish records the cache had to drop into the rule's `dropped` counter.
 pub(crate) fn sync_cache_drops(rt: &mut ActionRuntime, ctx: &SinkContext<'_>) {
     if let Some(cache) = &rt.cache {
+        use std::sync::atomic::Ordering::Relaxed;
+        rt.stats.queued.store(cache.len() as u64, Relaxed);
+        rt.stats.queue_bytes.store(cache.bytes, Relaxed);
+        rt.stats.oldest_ms.store(cache.oldest_ms(), Relaxed);
+        rt.stats.expired.store(cache.expired, Relaxed);
+        rt.stats.corrupt.store(cache.corrupt, Relaxed);
+        rt.stats.overflow.store(
+            cache.dropped.saturating_sub(cache.expired + cache.corrupt),
+            Relaxed,
+        );
         let new = cache.dropped.saturating_sub(rt.reported_dropped);
         if new > 0 {
             ctx.rule_mgr.inc_dropped(ctx.rule_id, new);
@@ -2643,9 +2771,13 @@ pub(crate) async fn deliver_record(
         // behind it so the destination sees strict arrival order.
         if let Some(cache) = rt.cache.as_mut() {
             if cache.config().priority == ResendPriority::CacheFirst && !cache.is_empty() {
-                cache.push(output.clone());
+                let admitted = cache.try_push(output.clone());
                 sync_cache_drops(rt, ctx);
-                delivery = delivery.max(Delivery::Cached);
+                delivery = delivery.max(if admitted {
+                    Delivery::Cached
+                } else {
+                    Delivery::Failed
+                });
                 continue;
             }
         }
@@ -2676,19 +2808,25 @@ pub(crate) async fn deliver_record(
                     let send_res = send_action(rt, &batch_record, None, ctx, files).await;
                     rt.batch_buffer.drain(..opts.batch_size);
                     if let Err(err) = send_res {
-                        let cacheable = matches!(err, SendError::Retry(_)) && rt.cache.is_some();
-                        if let (true, Some(cache)) = (cacheable, rt.cache.as_mut()) {
-                            cache.push(batch_record.clone());
-                        }
+                        let cacheable =
+                            matches!(err, SendError::Retry(_) | SendError::RetryAfter(..))
+                                && rt.cache.is_some();
+                        let cacheable = cacheable
+                            && rt
+                                .cache
+                                .as_mut()
+                                .is_some_and(|cache| cache.try_push(batch_record.clone()));
+                        sync_cache_drops(rt, ctx);
                         report_send_error(rt, ctx, &err, cacheable);
                         if cacheable {
-                            sync_cache_drops(rt, ctx);
                             delivery = delivery.max(Delivery::Cached);
                         } else {
                             delivery = Delivery::Failed;
                             if let Some(dlq) = ctx.dlq_router {
                                 let err_msg = match &err {
-                                    SendError::Permanent(m) | SendError::Retry(m) => m.clone(),
+                                    SendError::Permanent(m)
+                                    | SendError::RetryAfter(m, _)
+                                    | SendError::Retry(m) => m.clone(),
                                     SendError::Dropped => "dropped".to_string(),
                                 };
                                 let sink_type = rt.action.sink_type_name();
@@ -2722,19 +2860,23 @@ pub(crate) async fn deliver_record(
         let send_res = send_action(rt, output, None, ctx, files).await;
         let inflight = rt.inflight_record.take();
         if let Err(err) = send_res {
-            let cacheable = matches!(err, SendError::Retry(_)) && rt.cache.is_some();
-            if let (true, Some(cache)) = (cacheable, rt.cache.as_mut()) {
-                cache.push(inflight.unwrap_or_else(|| output.clone()));
-            }
+            let cacheable = matches!(err, SendError::Retry(_) | SendError::RetryAfter(..))
+                && rt.cache.is_some();
+            let cacheable = cacheable
+                && rt.cache.as_mut().is_some_and(|cache| {
+                    cache.try_push(inflight.unwrap_or_else(|| output.clone()))
+                });
+            sync_cache_drops(rt, ctx);
             report_send_error(rt, ctx, &err, cacheable);
             if cacheable {
-                sync_cache_drops(rt, ctx);
                 delivery = delivery.max(Delivery::Cached);
             } else {
                 delivery = Delivery::Failed;
                 if let Some(dlq) = ctx.dlq_router {
                     let err_msg = match &err {
-                        SendError::Permanent(m) | SendError::Retry(m) => m.clone(),
+                        SendError::Permanent(m)
+                        | SendError::RetryAfter(m, _)
+                        | SendError::Retry(m) => m.clone(),
                         SendError::Dropped => "dropped".to_string(),
                     };
                     let sink_type = rt.action.sink_type_name();
@@ -2767,6 +2909,10 @@ pub(crate) async fn resend_cached(
     ctx: &SinkContext<'_>,
     files: &mut std::collections::HashMap<std::path::PathBuf, FileBatchWriter>,
 ) -> u64 {
+    if let Some(c) = rt.cache.as_mut() {
+        c.expire();
+        sync_cache_drops(rt, ctx);
+    }
     let Some(cfg) = rt
         .cache
         .as_ref()
@@ -2792,11 +2938,22 @@ pub(crate) async fn resend_cached(
         else {
             break;
         };
-        match send_action(rt, &copy, cfg.destination.as_deref(), ctx, files).await {
+        rt.replay = true;
+        let result = send_action(rt, &copy, cfg.destination.as_deref(), ctx, files).await;
+        rt.replay = false;
+        if result.is_err() {
+            rt.stats
+                .retry_failed
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        match result {
             Ok(()) => {
                 if let Some(cache) = rt.cache.as_mut() {
                     cache.pop_front();
                 }
+                rt.stats
+                    .replayed
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 sent += 1;
                 if !cfg.resend_interval.is_zero() {
                     // Pace from the previous slot so sub-tick intervals still
@@ -2805,9 +2962,11 @@ pub(crate) async fn resend_cached(
                     rt.retry_at = rt.retry_at.max(floor) + cfg.resend_interval;
                 }
             }
-            Err(err @ SendError::Retry(_)) => {
+            Err(err @ (SendError::Retry(_) | SendError::RetryAfter(..))) => {
                 report_send_error(rt, ctx, &err, true);
-                rt.retry_at = now + cfg.resend_interval.max(RESEND_RETRY_BACKOFF);
+                if rt.budget.is_none() {
+                    rt.retry_at = now + cfg.resend_interval.max(RESEND_RETRY_BACKOFF);
+                }
                 break;
             }
             Err(err) => {
@@ -2819,7 +2978,9 @@ pub(crate) async fn resend_cached(
                 ctx.rule_mgr.inc_sink_failed(ctx.rule_id, 1);
                 if let Some(dlq) = ctx.dlq_router {
                     let err_msg = match &err {
-                        SendError::Permanent(m) | SendError::Retry(m) => m.clone(),
+                        SendError::Permanent(m)
+                        | SendError::RetryAfter(m, _)
+                        | SendError::Retry(m) => m.clone(),
                         SendError::Dropped => "dropped".to_string(),
                     };
                     let sink_type = rt.action.sink_type_name();
@@ -2840,6 +3001,7 @@ pub(crate) async fn resend_cached(
             }
         }
     }
+    sync_cache_drops(rt, ctx);
     sent
 }
 

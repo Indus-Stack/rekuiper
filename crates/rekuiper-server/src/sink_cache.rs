@@ -34,6 +34,10 @@ pub enum ResendPriority {
 /// Parsed sink cache options for one action.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CacheConfig {
+    /// Serialized JSONL budget across RAM and disk, including retained pages.
+    pub max_bytes: Option<u64>,
+    pub max_age_ms: Option<u64>,
+    pub drop_newest: bool,
     pub memory_threshold: usize,
     pub max_disk: usize,
     pub page_size: usize,
@@ -48,6 +52,9 @@ impl Default for CacheConfig {
     /// eKuiper `etc/kuiper.yaml` sink defaults.
     fn default() -> Self {
         Self {
+            max_bytes: None,
+            max_age_ms: None,
+            drop_newest: false,
             memory_threshold: 1024,
             max_disk: 1_024_000,
             page_size: 256,
@@ -104,6 +111,9 @@ impl CacheConfig {
         }
         let defaults = Self::default();
         Some(Self {
+            max_bytes: opt_u64(opts, "maxCacheBytes"),
+            max_age_ms: opt_u64(opts, "maxCacheAgeMs"),
+            drop_newest: opt_str(opts, "cacheFullPolicy").as_deref() == Some("dropNewest"),
             memory_threshold: opt_u64(opts, "memoryCacheThreshold")
                 .map(|n| n as usize)
                 .unwrap_or(defaults.memory_threshold)
@@ -135,12 +145,35 @@ impl CacheConfig {
 struct Page {
     seq: u64,
     count: usize,
+    bytes: u64,
+    oldest: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct CacheEntry {
+    #[serde(flatten)]
     record: StreamRecord,
+    // Keep the previous top-level record layout readable by older releases.
+    #[serde(default)]
+    admitted_ms: u64,
+    #[serde(default)]
+    attempts: u32,
+    #[serde(skip)]
     page_seq: Option<u64>,
+    #[serde(skip)]
+    bytes: u64,
+}
+
+fn now_ms() -> u64 {
+    rekuiper_core::contracts::clock::wall_time_millis().max(0) as u64
+}
+fn page_time(path: &Path) -> u64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_else(now_ms)
 }
 
 /// First sequence number for pages written after open; pages that must sort
@@ -153,11 +186,15 @@ pub struct SinkCache {
     dir: PathBuf,
     head: VecDeque<CacheEntry>,
     pages: VecDeque<Page>,
-    tail: Vec<StreamRecord>,
+    tail: Vec<CacheEntry>,
+    pub bytes: u64,
+    pub(crate) first_attempt: Option<u64>,
+    pub expired: u64,
+    pub corrupt: u64,
     disk_records: usize,
     next_seq: u64,
     /// Active replaying pages: seq -> remaining unacknowledged records in head.
-    page_refs: std::collections::HashMap<u64, usize>,
+    page_refs: std::collections::HashMap<u64, (usize, u64)>,
     /// Records dropped because memory and disk were full.
     pub dropped: u64,
 }
@@ -171,12 +208,23 @@ impl SinkCache {
             head: VecDeque::new(),
             pages: VecDeque::new(),
             tail: Vec::new(),
+            first_attempt: None,
+            bytes: 0,
+            expired: 0,
+            corrupt: 0,
             disk_records: 0,
             next_seq: SEQ_BASE,
             page_refs: std::collections::HashMap::new(),
             dropped: 0,
         };
         cache.adopt_pages();
+        cache.expire();
+        while cache.cfg.max_bytes.is_some_and(|limit| cache.bytes > limit) {
+            if cache.pop_front().is_none() {
+                break;
+            }
+            cache.dropped += 1;
+        }
         cache
     }
 
@@ -225,7 +273,22 @@ impl SinkCache {
             }
             self.next_seq = self.next_seq.max(seq + 1);
             self.disk_records += count;
-            self.pages.push_back(Page { seq, count });
+            let path = self.page_path(seq);
+            let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let oldest = std::fs::File::open(&path)
+                .ok()
+                .and_then(|f| std::io::BufReader::new(f).lines().next()?.ok())
+                .and_then(|line| serde_json::from_str::<CacheEntry>(&line).ok())
+                .map(|e| e.admitted_ms)
+                .filter(|ms| *ms != 0)
+                .unwrap_or_else(|| page_time(&path));
+            self.bytes += bytes;
+            self.pages.push_back(Page {
+                seq,
+                count,
+                bytes,
+                oldest,
+            });
         }
         // Fill the memory head from the oldest pages first, then drop strictly
         // oldest-first (head front, then page front) to preserve FIFO order.
@@ -246,45 +309,119 @@ impl SinkCache {
         }
     }
 
-    /// Appends a record whose send failed.
-    pub fn push(&mut self, record: StreamRecord) {
-        if !self.disk_enabled() {
-            if self.head.len() >= self.cfg.memory_threshold {
-                if let Some(entry) = self.head.pop_front() {
-                    self.dropped += 1;
-                    if let Some(seq) = entry.page_seq {
-                        self.decrement_page_ref(seq);
-                    }
-                }
+    pub fn oldest_ms(&self) -> u64 {
+        self.head
+            .front()
+            .map(|e| e.admitted_ms)
+            .or_else(|| self.pages.front().map(|p| p.oldest))
+            .or_else(|| self.tail.first().map(|e| e.admitted_ms))
+            .unwrap_or(0)
+    }
+    pub fn expire(&mut self) {
+        let Some(limit) = self.cfg.max_age_ms else {
+            return;
+        };
+        let now = now_ms();
+        while !self.is_empty() && now.saturating_sub(self.oldest_ms()) >= limit {
+            if self.pop_front().is_none() {
+                break;
             }
-            self.head.push_back(CacheEntry {
-                record,
-                page_seq: None,
-            });
-            return;
+            self.dropped += 1;
+            self.expired += 1;
         }
-        if self.pages.is_empty()
-            && self.tail.is_empty()
-            && self.head.len() < self.cfg.memory_threshold
+    }
+    pub(crate) fn attempt_info(&mut self) -> Option<(u64, u32)> {
+        self.front()?;
+        self.head.front().map(|e| (e.admitted_ms, e.attempts))
+    }
+    pub(crate) fn record_attempt(&mut self, n: u32) {
+        if let Some(entry) = self.head.front_mut() {
+            entry.attempts = n;
+        }
+    }
+    pub fn push(&mut self, record: StreamRecord) {
+        self.try_push(record);
+    }
+
+    pub(crate) fn try_push(&mut self, record: StreamRecord) -> bool {
+        self.expire();
+        let first = self.first_attempt.take();
+        let mut entry = CacheEntry {
+            record,
+            admitted_ms: first.unwrap_or_else(now_ms),
+            attempts: u32::from(first.is_some()),
+            page_seq: None,
+            bytes: 0,
+        };
+        let Ok(encoded) = serde_json::to_vec(&entry) else {
+            self.dropped += 1;
+            self.corrupt += 1;
+            return false;
+        };
+        entry.bytes = encoded.len() as u64 + 1;
+        drop(encoded);
+        let limit = self.cfg.max_bytes.unwrap_or(u64::MAX);
+        let capacity = self
+            .cfg
+            .memory_threshold
+            .saturating_add(if self.disk_enabled() {
+                self.cfg.max_disk
+            } else {
+                0
+            });
+        if self
+            .cfg
+            .max_age_ms
+            .is_some_and(|ms| now_ms().saturating_sub(entry.admitted_ms) >= ms)
         {
-            self.head.push_back(CacheEntry {
-                record,
-                page_seq: None,
-            });
-            return;
+            self.expired += 1;
+            self.dropped += 1;
+            return false;
         }
-        self.tail.push(record);
-        if self.tail.len() >= self.cfg.page_size {
-            self.spill_tail();
+        if entry.bytes > limit
+            || (self.cfg.drop_newest
+                && (self.len() >= capacity || self.bytes.saturating_add(entry.bytes) > limit))
+        {
+            self.dropped += 1;
+            return false;
+        }
+        while self.bytes.saturating_add(entry.bytes) > limit || self.len() >= capacity {
+            if self.pop_front().is_none() {
+                self.dropped += 1;
+                return false;
+            }
+            self.dropped += 1;
+        }
+        self.bytes += entry.bytes;
+        if !self.disk_enabled()
+            || (self.pages.is_empty()
+                && self.tail.is_empty()
+                && self.head.len() < self.cfg.memory_threshold)
+        {
+            self.head.push_back(entry);
+        } else {
+            self.tail.push(entry);
+            if self.tail.len() >= self.cfg.page_size {
+                self.spill_tail();
+            }
+        }
+        true
+    }
+
+    fn release(&mut self, entry: &CacheEntry) {
+        if let Some(seq) = entry.page_seq {
+            self.decrement_page_ref(seq);
+        } else {
+            self.bytes = self.bytes.saturating_sub(entry.bytes);
         }
     }
 
     fn decrement_page_ref(&mut self, seq: u64) {
         if let std::collections::hash_map::Entry::Occupied(mut entry) = self.page_refs.entry(seq) {
-            if *entry.get() > 1 {
-                *entry.get_mut() -= 1;
+            if entry.get().0 > 1 {
+                entry.get_mut().0 -= 1;
             } else {
-                entry.remove();
+                self.bytes = self.bytes.saturating_sub(entry.remove().1);
                 let _ = std::fs::remove_file(self.page_path(seq));
             }
         }
@@ -299,11 +436,10 @@ impl SinkCache {
             // eKuiper rotation: the oldest in-memory records are discarded and
             // the oldest disk page moves into memory, freeing its disk budget.
             let n = self.cfg.page_size.min(self.head.len());
-            let drained: Vec<Option<u64>> = self.head.drain(..n).map(|e| e.page_seq).collect();
-            for seq_opt in drained {
-                self.dropped += 1;
-                if let Some(seq) = seq_opt {
-                    self.decrement_page_ref(seq);
+            for _ in 0..n {
+                if let Some(e) = self.head.pop_front() {
+                    self.dropped += 1;
+                    self.release(&e);
                 }
             }
             if !self.load_oldest_page() {
@@ -312,7 +448,9 @@ impl SinkCache {
                     let excess = (self.disk_records + self.tail.len())
                         .saturating_sub(self.cfg.max_disk)
                         .min(self.tail.len());
-                    self.tail.drain(..excess);
+                    for e in self.tail.drain(..excess) {
+                        self.bytes = self.bytes.saturating_sub(e.bytes);
+                    }
                     self.dropped += excess as u64;
                 }
                 break;
@@ -330,31 +468,26 @@ impl SinkCache {
                 self.pages.push_back(Page {
                     seq,
                     count: records.len(),
+                    bytes: records.iter().map(|e| e.bytes).sum(),
+                    oldest: records[0].admitted_ms,
                 });
             }
             Err(e) => {
                 // Disk unavailable: keep the records in memory rather than
                 // lose them, but strictly enforce memory_threshold to prevent OOM.
                 tracing::warn!("sink cache page write to {:?} failed: {}", self.dir, e);
-                for r in records {
-                    self.head.push_back(CacheEntry {
-                        record: r,
-                        page_seq: None,
-                    });
-                }
+                self.head.extend(records);
                 while self.head.len() > self.cfg.memory_threshold {
                     if let Some(entry) = self.head.pop_front() {
                         self.dropped += 1;
-                        if let Some(seq) = entry.page_seq {
-                            self.decrement_page_ref(seq);
-                        }
+                        self.release(&entry);
                     }
                 }
             }
         }
     }
 
-    fn write_page(&self, seq: u64, records: &[StreamRecord]) -> std::io::Result<()> {
+    fn write_page(&self, seq: u64, records: &[CacheEntry]) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         let mut buf = Vec::with_capacity(records.len() * 128);
         for record in records {
@@ -374,6 +507,7 @@ impl SinkCache {
         };
         let _ = std::fs::remove_file(self.page_path(page.seq));
         self.disk_records -= page.count;
+        self.bytes = self.bytes.saturating_sub(page.bytes);
         self.dropped += page.count as u64;
         true
     }
@@ -390,22 +524,26 @@ impl SinkCache {
         let mut loaded = 0usize;
         if let Ok(file) = std::fs::File::open(&path) {
             for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
-                match serde_json::from_str::<StreamRecord>(&line) {
-                    Ok(record) => {
-                        self.head.push_back(CacheEntry {
-                            record,
-                            page_seq: Some(page.seq),
-                        });
+                match serde_json::from_str::<CacheEntry>(&line) {
+                    Ok(mut entry) => {
+                        entry.page_seq = Some(page.seq);
+                        entry.bytes = line.len() as u64 + 1;
+                        if entry.admitted_ms == 0 {
+                            entry.admitted_ms = page.oldest;
+                        }
+                        self.head.push_back(entry);
                         loaded += 1;
                     }
                     Err(e) => tracing::warn!("sink cache: skipping corrupt record: {}", e),
                 }
             }
         }
+        self.corrupt += page.count.saturating_sub(loaded) as u64;
         self.dropped += page.count.saturating_sub(loaded) as u64;
         if loaded > 0 {
-            self.page_refs.insert(page.seq, loaded);
+            self.page_refs.insert(page.seq, (loaded, page.bytes));
         } else {
+            self.bytes = self.bytes.saturating_sub(page.bytes);
             let _ = std::fs::remove_file(path);
         }
         true
@@ -413,13 +551,9 @@ impl SinkCache {
 
     /// The oldest cached record (refilling memory from disk if needed).
     pub fn front(&mut self) -> Option<&StreamRecord> {
-        if self.head.is_empty() && !self.load_oldest_page() && !self.tail.is_empty() {
-            for record in self.tail.drain(..) {
-                self.head.push_back(CacheEntry {
-                    record,
-                    page_seq: None,
-                });
-            }
+        while self.head.is_empty() && self.load_oldest_page() {}
+        if self.head.is_empty() {
+            self.head.extend(self.tail.drain(..));
         }
         self.head.front().map(|e| &e.record)
     }
@@ -428,9 +562,7 @@ impl SinkCache {
     pub fn pop_front(&mut self) -> Option<StreamRecord> {
         self.front()?;
         let entry = self.head.pop_front()?;
-        if let Some(seq) = entry.page_seq {
-            self.decrement_page_ref(seq);
-        }
+        self.release(&entry);
         Some(entry.record)
     }
 
@@ -451,9 +583,9 @@ impl SinkCache {
             return;
         }
         // The head is older than every page: write it below the first seq.
-        let head: Vec<StreamRecord> = self.head.drain(..).map(|e| e.record).collect();
+        let head: Vec<CacheEntry> = self.head.drain(..).collect();
         let first = self.pages.front().map(|p| p.seq).unwrap_or(self.next_seq);
-        let chunks: Vec<&[StreamRecord]> = head.chunks(self.cfg.page_size).collect();
+        let chunks: Vec<&[CacheEntry]> = head.chunks(self.cfg.page_size).collect();
         let base = first.saturating_sub(chunks.len() as u64);
         for (i, chunk) in chunks.iter().enumerate() {
             if let Err(e) = self.write_page(base + i as u64, chunk) {
@@ -950,6 +1082,70 @@ mod tests {
         assert_eq!(c.destination.as_deref(), Some("vehicles/replay"));
         let off: HashMap<String, Value> = serde_json::from_value(json!({"url": "x"})).unwrap();
         assert!(CacheConfig::from_action(&off).is_none());
+    }
+
+    #[test]
+    fn byte_cap_age_and_full_policy_survive_reopen() {
+        let dir = temp_dir("byte-age");
+        let mut conf = cfg(1, 4, 1);
+        conf.max_bytes = Some(350);
+        conf.drop_newest = true;
+        let mut cache = SinkCache::open(conf.clone(), dir.clone());
+        for n in 0..20 {
+            cache.push(rec(n));
+            assert!(cache.bytes <= 350);
+        }
+        assert!(cache.dropped > 0);
+        assert_eq!(cache.front().unwrap().data["seq"], 0);
+        let n = cache.len();
+        cache.close();
+        conf.max_age_ms = Some(1);
+        std::thread::sleep(Duration::from_millis(5));
+        let mut cache = SinkCache::open(conf, dir);
+        assert_eq!(cache.expired, n as u64);
+        assert_eq!(cache.bytes, 0);
+        cache.push(StreamRecord::new(HashMap::from([(
+            "x".into(),
+            json!("a".repeat(1000)),
+        )])));
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn mixed_sizes_respect_byte_budget_and_retention_policy() {
+        for disk in [0, 8] {
+            for newest in [true, false] {
+                let mut conf = cfg(2, disk, 2);
+                conf.max_bytes = Some(1200);
+                conf.drop_newest = newest;
+                let dir = temp_dir(&format!("quota-{disk}-{newest}"));
+                let mut cache = SinkCache::open(conf, dir.clone());
+                let mut last = 0;
+                for seq in 0..100 {
+                    let mut event = rec(seq);
+                    event.data.insert(
+                        "payload".into(),
+                        json!("x".repeat((seq as usize * 71) % 240)),
+                    );
+                    if cache.try_push(event) {
+                        last = seq;
+                    }
+                    assert!(cache.bytes <= 1200);
+                    assert!(cache.len() <= 2 + disk);
+                }
+                assert!(cache.dropped > 0);
+                let vals = drain(&mut cache);
+                assert_eq!(vals.len() as u64 + cache.dropped, 100);
+                if newest {
+                    assert_eq!(vals[0], 0);
+                } else {
+                    assert_eq!(last, 99);
+                }
+                assert_eq!(vals.last(), Some(&last));
+                assert_eq!(cache.bytes, 0);
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
     }
 
     #[test]

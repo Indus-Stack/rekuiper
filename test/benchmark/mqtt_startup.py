@@ -84,6 +84,17 @@ def timestamp(line):
     return datetime.fromisoformat(line.split()[0].replace("Z", "+00:00")).timestamp()
 
 
+def verified_row(raw, expected, low, high):
+    """Accept only a matching row from the current probe range."""
+    row = json.loads(raw)
+    if isinstance(row, list) and len(row) == 1:
+        row = row[0]
+    if (isinstance(row, dict) and type(row.get("seq")) is int and low <= row["seq"] <= high
+            and all(row.get(k) == v for k, v in expected.items())):
+        return row
+    return None
+
+
 def observe(args, broker):
     import paho.mqtt.client as mqtt
 
@@ -101,11 +112,7 @@ def observe(args, broker):
 
     def output(_, __, message):
         arrived = time.time()
-        row = json.loads(message.payload)
-        if isinstance(row, list) and len(row) == 1:
-            row = row[0]
-        if (isinstance(row, dict) and type(row.get("seq")) is int and 1 <= row["seq"] <= seq
-                and all(row.get(k) == v for k, v in payload.items()) and not first):
+        if not first and verified_row(message.payload, payload, 1, seq) is not None:
             first.append(arrived)
             received.set()
 

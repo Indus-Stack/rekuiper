@@ -1,3 +1,4 @@
+mod confirmed;
 use crate::{
     codec::{DelimitedCodec, EdgeXCodec, ProtoMessage, ProtobufCodec},
     secrets::SecretResolver,
@@ -37,6 +38,9 @@ pub struct MqttConfig {
     /// MQTT QoS level (0, 1 or 2). Defaults to 0.
     #[serde(default)]
     pub qos: u8,
+    /// Opt into bounded, protocol-confirmed delivery (QoS 1 or 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_timeout_ms: Option<u64>,
     /// Optional username.
     #[serde(default)]
     pub username: Option<String>,
@@ -134,6 +138,7 @@ impl Default for MqttConfig {
             topic: String::new(),
             client_id: None,
             qos: 0,
+            confirm_timeout_ms: None,
             username: None,
             password: None,
             protocol_version: None,
@@ -504,6 +509,17 @@ pub(crate) fn mqtt_options(config: &MqttConfig) -> Result<MqttOptions> {
         );
     }
 
+    if config.qos > 2 {
+        bail!("MQTT qos must be 0, 1 or 2");
+    }
+    if config.clean_session == Some(false)
+        && config
+            .client_id
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
+    {
+        bail!("Persistent MQTT sessions require a stable clientId");
+    }
     let mut opts = MqttOptions::new(config.effective_client_id(), host, port);
     opts.set_keep_alive(std::time::Duration::from_secs(
         config.keep_alive.unwrap_or(30).max(5),
@@ -574,7 +590,7 @@ impl MqttReconnect {
 
 #[derive(Default)]
 struct SinkConnection {
-    online: std::sync::atomic::AtomicBool,
+    stats: Arc<rekuiper_core::DeliveryStats>,
     connack: tokio::sync::Notify,
 }
 
@@ -588,8 +604,12 @@ fn spawn_event_loop_driver(mut eventloop: rumqttc::EventLoop, connected: Arc<Sin
         loop {
             match eventloop.poll().await {
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                    if retry.established {
+                        connected.stats.reconnects.fetch_add(1, Relaxed);
+                    }
                     retry.connected();
                     connected
+                        .stats
                         .online
                         .store(true, std::sync::atomic::Ordering::Release);
                     connected.connack.notify_waiters();
@@ -597,7 +617,7 @@ fn spawn_event_loop_driver(mut eventloop: rumqttc::EventLoop, connected: Arc<Sin
                 Ok(_) => {}
                 Err(rumqttc::ConnectionError::RequestsDone) => break,
                 Err(e) => {
-                    connected.online.store(false, Relaxed);
+                    connected.stats.online.store(false, Relaxed);
                     if Arc::strong_count(&connected) == 1 {
                         break;
                     }
@@ -608,7 +628,7 @@ fn spawn_event_loop_driver(mut eventloop: rumqttc::EventLoop, connected: Arc<Sin
                 }
             }
         }
-        connected.online.store(false, Relaxed);
+        connected.stats.online.store(false, Relaxed);
     });
 }
 
@@ -622,17 +642,45 @@ const MQTT_SINK_CONNECT_GRACE: std::time::Duration = std::time::Duration::from_s
 /// fail fast so the caller can cache and resend.
 pub struct MqttSink {
     pub config: MqttConfig,
-    client: AsyncClient,
+    client: SinkClient,
     connected: Arc<SinkConnection>,
     created: std::time::Instant,
 }
 
+enum SinkClient {
+    Local(AsyncClient),
+    Confirmed(confirmed::Sender),
+}
+
 impl MqttSink {
     pub fn new(config: MqttConfig) -> Result<Self> {
+        Self::with_stats(config, Arc::default())
+    }
+    pub fn with_stats(
+        config: MqttConfig,
+        stats: Arc<rekuiper_core::DeliveryStats>,
+    ) -> Result<Self> {
+        stats.mqtt.store(true, std::sync::atomic::Ordering::Relaxed);
         let opts = mqtt_options(&config)?;
-        let (client, eventloop) = AsyncClient::new(opts, MQTT_SINK_REQUEST_CAPACITY);
-        let connected = Arc::new(SinkConnection::default());
-        spawn_event_loop_driver(eventloop, connected.clone());
+        let connected = Arc::new(SinkConnection {
+            stats,
+            ..Default::default()
+        });
+        let client = if let Some(ms) = config.confirm_timeout_ms {
+            if config.qos == 0 || !(1..=86_400_000).contains(&ms) {
+                bail!("confirmTimeoutMs requires QoS 1 or 2 and a timeout of 1..86400000 ms");
+            }
+            SinkClient::Confirmed(confirmed::start(
+                opts,
+                config.qos_level(),
+                ms,
+                connected.clone(),
+            ))
+        } else {
+            let (client, eventloop) = AsyncClient::new(opts, MQTT_SINK_REQUEST_CAPACITY);
+            spawn_event_loop_driver(eventloop, connected.clone());
+            SinkClient::Local(client)
+        };
         Ok(Self {
             config,
             client,
@@ -647,6 +695,7 @@ impl MqttSink {
 
     pub fn is_connected(&self) -> bool {
         self.connected
+            .stats
             .online
             .load(std::sync::atomic::Ordering::Acquire)
     }
@@ -697,8 +746,12 @@ impl MqttSink {
 
     /// Publishes to an explicit topic (e.g. a `resendDestination`).
     pub async fn send_raw_to(&self, topic: &str, payload: Vec<u8>) -> Result<()> {
+        let client = match &self.client {
+            SinkClient::Confirmed(sender) => return sender.send(self, topic, payload).await,
+            SinkClient::Local(client) => client,
+        };
         self.ensure_connected().await?;
-        self.client
+        client
             .publish(topic, self.config.qos_level(), false, payload)
             .await
             .map_err(|e| anyhow::anyhow!("MQTT publish failed: {}", e))?;
@@ -1030,6 +1083,15 @@ pub(crate) fn drain_buffered_publishes_with_cache(
 }
 
 /// Subscribe to every configured topic in one SUBSCRIBE packet.
+fn accepted(ack: &rumqttc::SubAck, expected: usize) -> bool {
+    expected > 0
+        && ack.return_codes.len() == expected
+        && ack
+            .return_codes
+            .iter()
+            .all(|code| !matches!(code, rumqttc::SubscribeReasonCode::Failure))
+}
+
 async fn subscribe_topics(client: &AsyncClient, config: &MqttConfig) -> Result<()> {
     let filters: Vec<rumqttc::SubscribeFilter> = config
         .topics()
@@ -1110,6 +1172,9 @@ impl MqttSource {
                 Ok(opts) => opts,
                 Err(e) => {
                     tracing::warn!("MQTT source bad broker config: {}", e);
+                    if let Some(cb) = &self.status_callback {
+                        cb(&self.config.topic, "mqtt", "error", Some(&e.to_string()));
+                    }
                     if let Some(counters) = self.rule_counters.as_deref() {
                         counters.inc_exceptions(1);
                     }
@@ -1117,18 +1182,9 @@ impl MqttSource {
                 }
             };
             let (client, mut eventloop) = AsyncClient::new(opts, 64);
-            if let Err(e) = subscribe_topics(&client, &self.config).await {
-                tracing::warn!("{}", e);
-                if let Some(ref cb) = self.status_callback {
-                    cb(&self.config.topic, "mqtt", "error", Some(&e.to_string()));
-                }
-                if let Some(counters) = self.rule_counters.as_deref() {
-                    counters.inc_exceptions(1);
-                }
-                return;
-            }
+            let mut subscribed = false;
             if let Some(ref cb) = self.status_callback {
-                cb(&self.config.topic, "mqtt", "connected", None);
+                cb(&self.config.topic, "mqtt", "connecting", None);
             }
             let mut retry = MqttReconnect::new();
             let mut meta_cache: Option<(String, u8, Value)> = None;
@@ -1173,18 +1229,30 @@ impl MqttSource {
                                     let _ = self.tx.send_batch(batch).await;
                                 }
                             }
-                            // rumqttc does not restore subscriptions across
-                            // reconnects: every (re)connect handshake must
-                            // re-subscribe or the source goes silently deaf
-                            // after a broker restart.
-                            Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                            // On a live session the broker retains granted subscriptions.
+                            // A fresh process cannot know which filters were granted.
+                            Ok(Event::Incoming(Packet::ConnAck(ack))) => {
                                 retry.connected();
+                                subscribed &= ack.session_present;
                                 if let Some(ref cb) = self.status_callback {
-                                    cb(&self.config.topic, "mqtt", "connected", None);
+                                    cb(&self.config.topic,"mqtt",if subscribed {"subscribed"} else {"connected"},None);
                                 }
-                                if let Err(e) = subscribe_topics(&client, &self.config).await {
-                                    tracing::warn!("MQTT resubscribe: {}", e);
-                                    if let Some(counters) = self.rule_counters.as_deref() { counters.inc_exceptions(1); }
+                                if !subscribed {
+                                    if let Err(e)=subscribe_topics(&client,&self.config).await {
+                                        if let Some(ref cb)=self.status_callback {cb(&self.config.topic,"mqtt","error",Some(&e.to_string()));}
+                                        if let Some(counters)=self.rule_counters.as_deref(){counters.inc_exceptions(1);}
+                                        return;
+                                    }
+                                }
+                            }
+                            Ok(Event::Incoming(Packet::SubAck(ack))) => {
+                                subscribed=accepted(&ack,self.config.topics().len());
+                                if let Some(ref cb)=self.status_callback {
+                                    cb(&self.config.topic,"mqtt",if subscribed {"subscribed"} else {"rejected"},None);
+                                }
+                                if !subscribed {
+                                    if let Some(counters)=self.rule_counters.as_deref(){counters.inc_exceptions(1);}
+                                    return;
                                 }
                             }
                             Ok(_) => {}
@@ -1225,7 +1293,7 @@ impl MqttSource {
     pub async fn run(self, tx: tokio::sync::mpsc::Sender<StreamRecord>) -> Result<()> {
         let opts = mqtt_options(&self.config)?;
         let (client, mut eventloop) = AsyncClient::new(opts, 64);
-        subscribe_topics(&client, &self.config).await?;
+        let mut subscribed = false;
         let mut rows = Vec::new();
         let mut retry = MqttReconnect::new();
         loop {
@@ -1251,10 +1319,18 @@ impl MqttSource {
                         }
                     }
                 }
-                // See `spawn`: subscriptions die with the connection.
-                Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                Ok(Event::Incoming(Packet::ConnAck(ack))) => {
                     retry.connected();
-                    subscribe_topics(&client, &self.config).await?;
+                    subscribed &= ack.session_present;
+                    if !subscribed {
+                        subscribe_topics(&client, &self.config).await?;
+                    }
+                }
+                Ok(Event::Incoming(Packet::SubAck(ack))) => {
+                    if !accepted(&ack, self.config.topics().len()) {
+                        bail!("MQTT subscription rejected");
+                    }
+                    subscribed = true;
                 }
                 Ok(_) => {}
                 Err(e) => {
