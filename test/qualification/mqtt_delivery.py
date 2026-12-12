@@ -298,9 +298,11 @@ def profile(args, name, clean, root, cid, port, tls, gate):
                 n += args.count
                 report(broker=name, clean=clean, stage=stage, verified=n, duplicate=0,
                        state=status(), elapsed=time.monotonic()-start_time)
+            rejected = 0
             if args.pressure:
                 pressure(n)
                 n += 30
+                rejected = 20
             end = time.monotonic()+args.seconds
             tick = 0
             while time.monotonic() < end:
@@ -309,11 +311,12 @@ def profile(args, name, clean, root, cid, port, tls, gate):
                 if time.monotonic() >= tick:
                     rss = next(x for x in Path(f"/proc/{proc.pid}/status").read_text().splitlines()
                                if x.startswith("VmRSS:"))
-                    report(broker=name, clean=clean, stage="endurance", verified=n,
+                    report(broker=name, clean=clean, stage="endurance", verified=n - rejected, rejected=rejected,
                            elapsed=time.monotonic()-start_time, rss=rss, state=status())
                     tick = time.monotonic()+60
                 time.sleep(1)
-            report(broker=name, clean=clean, stage="complete", verified=n - (20 if args.pressure else 0), duplicate=0, mtls=bool(tls))
+            report(broker=name, clean=clean, stage="complete", verified=n - rejected,
+                   rejected=rejected, duplicate=0, mtls=bool(tls))
         except Exception as error:
             report(broker=name, clean=clean, failure=str(error),
                    unique=len(received), duplicates=sum(received.values())-len(received))
@@ -341,6 +344,8 @@ def main():
     args.binary=args.binary.resolve(strict=True)
     if args.count < 1 or args.seconds < 0:
         parser.error("count must be positive and seconds non-negative")
+    if args.pressure and args.count != 40:
+        parser.error("pressure uses the default count of 40 to keep fixture payloads within quota")
     for name in ("mosquitto","emqx") if args.broker=="both" else [args.broker]:
         with tempfile.TemporaryDirectory() as temp, broker(name,Path(temp),args.mtls) as (cid,port,tls):
             for clean in [True,False] if args.session=="both" else [args.session=="clean"]:
