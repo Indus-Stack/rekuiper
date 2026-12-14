@@ -1,6 +1,8 @@
+mod routing;
 use crate::model::StreamRecord;
 use crate::resources::{lossy_channel, LossyQueueReceiver, LossyQueueSender};
 use parking_lot::RwLock;
+use routing::Routes;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -27,6 +29,15 @@ pub enum BusPredicate {
     TopicEq(String),
     /// Conjunction (`A AND B`) of fast predicates
     And(Vec<BusPredicate>),
+}
+
+fn topic_name(record: &StreamRecord) -> Option<&str> {
+    record
+        .data
+        .get("__meta__")
+        .or_else(|| record.data.get("__mqtt__"))
+        .and_then(|m| m.get("topic"))
+        .and_then(Value::as_str)
 }
 
 impl BusPredicate {
@@ -61,13 +72,7 @@ impl BusPredicate {
                 .get(field)
                 .and_then(|v| v.as_f64())
                 .is_some_and(|n| n <= *threshold),
-            BusPredicate::TopicEq(expected) => record
-                .data
-                .get("__meta__")
-                .or_else(|| record.data.get("__mqtt__"))
-                .and_then(|m| m.get("topic"))
-                .and_then(|t| t.as_str())
-                .is_some_and(|t| t == expected),
+            BusPredicate::TopicEq(expected) => topic_name(record) == Some(expected.as_str()),
             BusPredicate::And(preds) => preds.iter().all(|p| p.matches(record)),
         }
     }
@@ -81,6 +86,14 @@ pub struct SubscriberFilter {
     pub filtered_counter: Arc<AtomicU64>,
 }
 
+#[inline]
+fn is_error(record: &StreamRecord) -> bool {
+    record.data.iter().any(|(k, _)| {
+        let b = k.as_bytes();
+        !b.is_empty() && (b[0] == b'e' || b[0] == b'_') && (k == "error" || k == "__error")
+    })
+}
+
 impl SubscriberFilter {
     #[inline]
     pub fn check_and_account(&self, record: &StreamRecord) -> bool {
@@ -89,16 +102,16 @@ impl SubscriberFilter {
         }
         // Error records must always be delivered to the rule actor so `sendError`
         // and exception counters behave identically to unindexed execution.
-        let has_err = record.data.iter().any(|(k, _)| {
-            let b = k.as_bytes();
-            !b.is_empty() && (b[0] == b'e' || b[0] == b'_') && (k == "error" || k == "__error")
-        });
-        if has_err {
+        if is_error(record) {
             return true;
         }
-        self.source_in_counter.fetch_add(1, Ordering::Relaxed);
-        self.filtered_counter.fetch_add(1, Ordering::Relaxed);
+        self.reject(1);
         false
+    }
+
+    fn reject(&self, count: u64) {
+        self.source_in_counter.fetch_add(count, Ordering::Relaxed);
+        self.filtered_counter.fetch_add(count, Ordering::Relaxed);
     }
 }
 
@@ -204,7 +217,7 @@ impl<'a> Drop for BatchActiveGuard<'a> {
 
 #[derive(Debug, Default)]
 struct Topic {
-    senders: RwLock<Vec<(RecordTx, Option<SubscriberFilter>)>>,
+    senders: RwLock<Arc<Routes>>,
     lossy_senders: RwLock<Vec<(LossyQueueSender<StreamRecord>, Option<SubscriberFilter>)>>,
     /// Serialises admission per topic: a request's records are reserved and
     /// committed without interleaving with other publishers of the topic.
@@ -216,21 +229,17 @@ struct Topic {
 }
 
 impl Topic {
-    fn snapshot(&self) -> (usize, Vec<(RecordTx, Option<SubscriberFilter>)>) {
-        let senders = self.senders.read();
-        (
-            senders.len(),
-            senders
-                .iter()
-                .filter(|(s, _)| !s.is_closed())
-                .cloned()
-                .collect(),
-        )
+    fn snapshot(&self) -> (usize, Arc<Routes>) {
+        let mut routes = Arc::clone(&self.senders.read());
+        let registered = routes.entries.len();
+        if routes.entries.iter().any(|(tx, _)| tx.is_closed()) {
+            Arc::make_mut(&mut routes).retain(|_, tx| !tx.is_closed());
+        }
+        (registered, routes)
     }
 
     fn purge_closed(&self) {
-        let mut senders = self.senders.write();
-        senders.retain(|(s, _)| !s.is_closed());
+        Arc::make_mut(&mut self.senders.write()).retain(|_, tx| !tx.is_closed());
     }
 
     fn deliver_lossy(&self, record: &StreamRecord) -> usize {
@@ -347,7 +356,7 @@ impl StreamBus {
     pub fn subscribe_with_capacity(&self, stream_name: &str, capacity: usize) -> StreamReceiver {
         let (tx, rx) = mpsc::channel(capacity.max(1));
         let topic = self.get_or_create_topic(stream_name);
-        topic.senders.write().push((tx, None));
+        Arc::make_mut(&mut topic.senders.write()).push((tx, None));
         rx
     }
 
@@ -369,7 +378,7 @@ impl StreamBus {
     ) -> StreamReceiver {
         let (tx, rx) = mpsc::channel(capacity.max(1));
         let topic = self.get_or_create_topic(stream_name);
-        topic.senders.write().push((tx, Some(filter)));
+        Arc::make_mut(&mut topic.senders.write()).push((tx, Some(filter)));
         rx
     }
 
@@ -431,15 +440,14 @@ impl StreamBus {
         topic: &Topic,
         record: StreamRecord,
     ) -> Result<usize, PublishError> {
-        // Lock-free fast path: 1 live subscriber and no batch publisher or lossy subscriber.
+        // Skip the admission gate for 1 live subscriber and no batch publisher or lossy subscriber.
         let has_lossy = topic.has_lossy.load(Ordering::Relaxed);
         let mut record = Some(record);
         if !topic.batch_active.load(Ordering::Relaxed) && !has_lossy {
             let mut was_closed = false;
             let mut single_full_tx: Option<RecordTx> = None;
-            let mut should_yield = false;
             {
-                let senders = topic.senders.read();
+                let senders = &topic.senders.read().entries;
                 if senders.is_empty() {
                     return Ok(0);
                 }
@@ -454,7 +462,9 @@ impl StreamBus {
                         Ok(permit) => {
                             let queued = sender.max_capacity().saturating_sub(sender.capacity());
                             permit.send(record.take().unwrap());
-                            should_yield = (queued & 63) == 63;
+                            if queued & 63 != 63 {
+                                return Ok(1);
+                            }
                         }
                         Err(mpsc::error::TrySendError::Closed(())) => {
                             was_closed = true;
@@ -466,9 +476,7 @@ impl StreamBus {
                 }
             }
             if record.is_none() {
-                if should_yield {
-                    tokio::task::yield_now().await;
-                }
+                tokio::task::yield_now().await;
                 return Ok(1);
             }
             if was_closed {
@@ -505,7 +513,7 @@ impl StreamBus {
         let mut was_closed = false;
         let mut single_full_tx: Option<RecordTx> = None;
         {
-            let senders = topic.senders.read();
+            let senders = &topic.senders.read().entries;
             if senders.is_empty() {
                 return Ok(lossy_delivered);
             }
@@ -553,24 +561,20 @@ impl StreamBus {
         if registered == 0 {
             return Ok(0);
         }
-        if selected.len() < registered {
+        if selected.entries.len() < registered {
             topic.purge_closed();
         }
-        if selected.is_empty() {
+        if selected.entries.is_empty() {
             return Err(PublishError::Closed);
         }
 
         // Multi-subscriber path: reserve 1 slot on each live subscriber
-        let mut permits = Vec::with_capacity(selected.len());
+        let matched = selected.matching(&record);
+        let mut permits = Vec::with_capacity(matched.len());
         let mut any_closed = false;
-        let mut any_passed_filter = false;
-        for (sender, filter) in &selected {
-            if let Some(f) = filter {
-                if !f.check_and_account(&record) {
-                    continue;
-                }
-            }
-            any_passed_filter = true;
+        let any_passed_filter = !matched.is_empty();
+        for i in matched {
+            let sender = &selected.entries[i].0;
             let reserved = match sender.try_reserve() {
                 Ok(p) => Some(p),
                 Err(mpsc::error::TrySendError::Closed(())) => None,
@@ -599,6 +603,72 @@ impl StreamBus {
         }
         last.send(record);
         Ok(delivered)
+    }
+
+    /// The caller holds the batch gate and a stable subscription snapshot.
+    /// Reserve only accepted rows, then move them into the channel without
+    /// cloning records or allocating per-subscriber lists.
+    async fn admit_single_batch(
+        &self,
+        topic: &Topic,
+        sender: &RecordTx,
+        filter: Option<&SubscriberFilter>,
+        records: Vec<StreamRecord>,
+    ) -> Result<usize, PublishError> {
+        let limit = sender.max_capacity().min(ADMISSION_CHUNK_RECORDS);
+        let mut rows = records.into_iter();
+        let total = rows.len();
+        let mut accepted = [false; ADMISSION_CHUNK_RECORDS];
+        while !rows.as_slice().is_empty() {
+            let remaining = rows.len();
+            let size = limit.min(remaining);
+            let kept = if let Some(filter) = filter {
+                let mut n = 0;
+                for (keep, row) in accepted[..size].iter_mut().zip(rows.as_slice()) {
+                    *keep = filter.predicate.matches(row) || is_error(row);
+                    n += usize::from(*keep);
+                }
+                if n < size {
+                    filter.reject((size - n) as u64);
+                }
+                n
+            } else {
+                size
+            };
+            if kept > 0 {
+                let permits = match sender.try_reserve_many(kept) {
+                    Ok(p) => Some(p),
+                    Err(mpsc::error::TrySendError::Full(())) => {
+                        sender.reserve_many(kept).await.ok()
+                    }
+                    Err(mpsc::error::TrySendError::Closed(())) => None,
+                };
+                let Some(permits) = permits else {
+                    topic.purge_closed();
+                    if remaining == total {
+                        return Err(PublishError::Closed);
+                    }
+                    self.undelivered_after_commit
+                        .fetch_add(remaining as u64, Ordering::Relaxed);
+                    return Ok(0);
+                };
+                if kept == size {
+                    for permit in permits {
+                        permit.send(rows.next().expect("reserved batch row"));
+                    }
+                } else {
+                    let mut permits = permits;
+                    for (&keep, row) in accepted[..size].iter().zip(&mut rows) {
+                        if keep {
+                            permits.next().expect("reserved slot").send(row);
+                        }
+                    }
+                }
+            } else {
+                rows.nth(size - 1);
+            }
+        }
+        Ok(1)
     }
 
     /// Backpressured publish of a whole validated batch, in order, to every
@@ -656,55 +726,43 @@ impl StreamBus {
         if registered == 0 {
             return Ok(lossy_delivered);
         }
-        if selected.len() < registered {
+        if selected.entries.len() < registered {
             topic.purge_closed();
         }
-        if selected.is_empty() {
+        if selected.entries.is_empty() {
             return Err(PublishError::Closed);
         }
 
-        let mut remaining = records.len();
-        let mut records = records.into_iter();
+        if let [(sender, filter)] = selected.entries.as_slice() {
+            return self
+                .admit_single_batch(topic, sender, filter.as_ref(), records)
+                .await;
+        }
+
+        let mut rows = records.into_iter();
         let mut committed = false;
-        while remaining > 0 {
+        while !rows.as_slice().is_empty() {
+            let remaining = rows.len();
             let min_sub_cap = selected
+                .entries
                 .iter()
                 .map(|(s, _)| s.max_capacity())
                 .min()
                 .unwrap_or(ADMISSION_CHUNK_RECORDS);
-            let max_chunk = ADMISSION_CHUNK_RECORDS.min(min_sub_cap).max(1);
-            let chunk_size = remaining.min(max_chunk);
-            let chunk_records: Vec<StreamRecord> = records.by_ref().take(chunk_size).collect();
-
-            // Determine matching record indices for each subscriber
-            let mut sub_matches: Vec<(usize, Vec<usize>)> = Vec::with_capacity(selected.len());
-            for (idx, (_, filter)) in selected.iter().enumerate() {
-                let mut matched_indices = Vec::new();
-                for (rec_idx, rec) in chunk_records.iter().enumerate() {
-                    let keep = match filter {
-                        Some(f) => f.check_and_account(rec),
-                        None => true,
-                    };
-                    if keep {
-                        matched_indices.push(rec_idx);
-                    }
-                }
-                if !matched_indices.is_empty() {
-                    sub_matches.push((idx, matched_indices));
-                }
-            }
-
+            let chunk_size = remaining.min(ADMISSION_CHUNK_RECORDS.min(min_sub_cap).max(1));
+            let chunk_records = &rows.as_slice()[..chunk_size];
+            let sub_matches = selected.batch_matches(chunk_records);
             if sub_matches.is_empty() {
                 // All live subscribers filtered out all records in this chunk.
                 committed = true;
-                remaining -= chunk_size;
+                rows.nth(chunk_size - 1);
                 continue;
             }
 
             let mut subscriber_permits = Vec::with_capacity(sub_matches.len());
             let mut closed = Vec::new();
             for (idx, matched_indices) in sub_matches {
-                let sender = &selected[idx].0;
+                let sender = &selected.entries[idx].0;
                 let needed = matched_indices.len();
                 let reserved = match sender.try_reserve_many(needed) {
                     Ok(p) => Some(p),
@@ -714,7 +772,7 @@ impl StreamBus {
                     }
                 };
                 match reserved {
-                    Some(p) => subscriber_permits.push((idx, matched_indices, p)),
+                    Some(p) => subscriber_permits.push((matched_indices, p)),
                     None => closed.push(idx),
                 }
             }
@@ -734,7 +792,10 @@ impl StreamBus {
                 };
             }
 
-            for (_sub_idx, matched_indices, mut permit) in subscriber_permits {
+            // Move the last subscriber's rows and release the rest before
+            // waiting for the next chunk, even on a large request.
+            let (last_indices, last) = subscriber_permits.pop().expect("nonempty permits");
+            for (matched_indices, mut permit) in subscriber_permits {
                 for rec_idx in matched_indices {
                     permit
                         .next()
@@ -743,17 +804,22 @@ impl StreamBus {
                 }
             }
 
+            let mut chunk = rows.by_ref().take(chunk_size);
+            let mut next = 0;
+            for (permit, index) in last.zip(last_indices) {
+                permit.send(chunk.nth(index - next).expect("reserved batch row"));
+                next = index + 1;
+            }
+            chunk.for_each(drop);
+
             committed = true;
-            remaining -= chunk_size;
             if !closed.is_empty() {
-                closed.sort_unstable();
-                for idx in closed.into_iter().rev() {
-                    selected.remove(idx);
-                }
+                // Matches and reservations are in registration order.
+                Arc::make_mut(&mut selected).retain(|idx, _| closed.binary_search(&idx).is_err());
                 topic.purge_closed();
             }
         }
-        Ok(selected.len())
+        Ok(selected.entries.len())
     }
 
     /// Non-blocking all-or-nothing publish for cyclic feedback (memory sink).
@@ -782,7 +848,7 @@ impl StreamBus {
         if !topic.batch_active.load(Ordering::Relaxed) {
             let mut was_closed = false;
             {
-                let senders = topic.senders.read();
+                let senders = &topic.senders.read().entries;
                 if senders.is_empty() {
                     return Err(PublishError::NoSubscribers);
                 }
@@ -812,7 +878,7 @@ impl StreamBus {
         }
 
         let Ok(_admission) = topic.gate.try_lock() else {
-            if topic.snapshot().0 == 0 {
+            if topic.senders.read().entries.is_empty() {
                 return Err(PublishError::NoSubscribers);
             }
             return Err(PublishError::Full);
@@ -821,29 +887,20 @@ impl StreamBus {
         if registered == 0 {
             return Err(PublishError::NoSubscribers);
         }
-        if selected.len() < registered {
+        if selected.entries.len() < registered {
             topic.purge_closed();
         }
-        if selected.is_empty() {
+        if selected.entries.is_empty() {
             return Err(PublishError::Closed);
         }
 
-        let mut active_senders = Vec::new();
-        for (sender, filter) in selected {
-            if let Some(f) = filter {
-                if !f.check_and_account(&record) {
-                    continue;
-                }
-            }
-            active_senders.push(sender);
-        }
-        if active_senders.is_empty() {
-            // All live subscribers filtered out the record; counters accounted.
+        let matched = selected.matching(&record);
+        if matched.is_empty() {
             return Ok(0);
         }
-
-        let mut permits = Vec::with_capacity(active_senders.len());
-        for sender in &active_senders {
+        let mut permits = Vec::with_capacity(matched.len());
+        for i in matched {
+            let sender = &selected.entries[i].0;
             match sender.try_reserve() {
                 Ok(p) => permits.push(p),
                 // Dropping the acquired permits releases their capacity:
@@ -884,8 +941,11 @@ impl StreamSender {
 
     /// Backpressured send of one record to every subscriber of this topic.
     #[inline]
-    pub async fn send(&self, record: StreamRecord) -> Result<usize, PublishError> {
-        self.bus.publish_async_topic(&self.topic_ref, record).await
+    pub fn send(
+        &self,
+        record: StreamRecord,
+    ) -> impl std::future::Future<Output = Result<usize, PublishError>> + '_ {
+        self.bus.publish_async_topic(&self.topic_ref, record)
     }
 
     /// Backpressured send of a validated batch, in order, to every subscriber.
@@ -901,7 +961,7 @@ impl StreamSender {
 
     /// Queue depth high-water hint: deepest current subscriber backlog.
     pub fn backlog_hint(&self) -> usize {
-        let senders = self.topic_ref.senders.read();
+        let senders = &self.topic_ref.senders.read().entries;
         senders
             .iter()
             .map(|(s, _)| STREAM_QUEUE_CAPACITY.saturating_sub(s.capacity()))
