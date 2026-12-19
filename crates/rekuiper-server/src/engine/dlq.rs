@@ -84,7 +84,7 @@ impl DlqExternalSink {
         send_action(&mut rt, &record, None, &ctx, &mut files)
             .await
             .map_err(|e| match e {
-                SendError::Retry(m) => m,
+                SendError::Retry(m) | SendError::RetryAfter(m, _) => m,
                 SendError::Permanent(m) => m,
                 SendError::Dropped => "dropped".to_string(),
             })

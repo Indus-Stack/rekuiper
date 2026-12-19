@@ -282,7 +282,14 @@ pub async fn prometheus_metrics_handler(State(state): State<AppState>) -> impl I
             rule.actions
                 .iter()
                 .enumerate()
-                .flat_map(|(i, map)| map.keys().map(move |k| format!("{}_{}", k, i)))
+                .flat_map(|(i, map)| {
+                    map.iter()
+                        .filter(|(k, v)| {
+                            !matches!(k.as_str(), "disabled" | "disable")
+                                && !crate::engine::sinks::is_action_disabled(map, v)
+                        })
+                        .map(move |(k, _)| format!("{}_{}", k, i))
+                })
                 .collect()
         };
 
@@ -290,6 +297,50 @@ pub async fn prometheus_metrics_handler(State(state): State<AppState>) -> impl I
             .rule_manager
             .rule_counters(&rule.id)
             .unwrap_or_default();
+        let rule_label = rule
+            .id
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n");
+        {
+            use std::fmt::Write as _;
+            use std::sync::atomic::Ordering::Relaxed;
+            let inputs = counters.mqtt_inputs.read();
+            if !inputs.is_empty() {
+                for reason in [
+                    "connecting",
+                    "connected",
+                    "subscribed",
+                    "disconnected",
+                    "error",
+                    "rejected",
+                ] {
+                    let count = inputs.values().filter(|v| v.as_str() == reason).count();
+                    let _ = writeln!(
+                        sink_conn_status_buf,
+                        "rekuiper_mqtt_inputs{{rule=\"{rule_label}\",state=\"{reason}\"}} {}",
+                        if status.status == "running" { count } else { 0 }
+                    );
+                }
+                let _ = writeln!(
+                    sink_conn_status_buf,
+                    "rekuiper_mqtt_source_reconnects_total{{rule=\"{rule_label}\"}} {}",
+                    counters.source_reconnects.load(Relaxed)
+                );
+            }
+            for (index, d) in counters.destinations.read().iter().enumerate() {
+                if let Some(values) = d.snapshot().as_object() {
+                    for (key, value) in values {
+                        if let Some(n) = value.as_u64() {
+                            let _=writeln!(sink_conn_status_buf,"rekuiper_delivery_{key}{{rule=\"{rule_label}\",action=\"{index}\"}} {n}");
+                        }
+                    }
+                }
+                if d.mqtt.load(Relaxed) {
+                    let _=writeln!(sink_conn_status_buf,"rekuiper_delivery_mqtt_ready{{rule=\"{rule_label}\",action=\"{index}\"}} {}",u8::from(status.status=="running" && d.online.load(Relaxed)));
+                }
+            }
+        }
         let (src_last_us, src_buckets, src_sum_us, src_cnt) = counters
             .source_latency
             .snapshot(status.source_records_in_total);
@@ -348,7 +399,7 @@ pub async fn prometheus_metrics_handler(State(state): State<AppState>) -> impl I
         ));
         src_conn_status_buf.push_str(&format!(
             "kuiper_source_connection_status{{op=\"{}\",op_instance=\"0\",rule=\"{}\",type=\"source\"}} {}\n",
-            source_name, rule.id, if is_running { 1 } else { 0 }
+            source_name, rule_label, u8::from(is_running && counters.mqtt_inputs.read().values().all(|v| v=="subscribed"))
         ));
         src_latency_buf.push_str(&format!(
             "kuiper_source_process_latency_us{{op=\"{}\",op_instance=\"0\",rule=\"{}\",type=\"source\"}} {}\n",
@@ -445,7 +496,7 @@ pub async fn prometheus_metrics_handler(State(state): State<AppState>) -> impl I
         ));
 
         // Full labels for sinks:
-        for sink_name in &sink_names {
+        for (index, sink_name) in sink_names.iter().enumerate() {
             sink_records_in_buf.push_str(&format!(
                 "kuiper_sink_records_in_total{{op=\"{}\",op_instance=\"0\",rule=\"{}\",type=\"sink\"}} {}\n",
                 sink_name, rule.id, status.source_records_in_total
@@ -468,7 +519,10 @@ pub async fn prometheus_metrics_handler(State(state): State<AppState>) -> impl I
             ));
             sink_conn_status_buf.push_str(&format!(
                 "kuiper_sink_connection_status{{op=\"{}\",op_instance=\"0\",rule=\"{}\",type=\"sink\"}} {}\n",
-                sink_name, rule.id, if is_running { 1 } else { 0 }
+                sink_name, rule_label, u8::from(is_running && counters.destinations.read().get(index).is_none_or(|d|{
+                    use std::sync::atomic::Ordering::Relaxed;
+                    !d.mqtt.load(Relaxed) || d.online.load(Relaxed)
+                }))
             ));
             sink_latency_buf.push_str(&format!(
                 "kuiper_sink_process_latency_us{{op=\"{}\",op_instance=\"0\",rule=\"{}\",type=\"sink\"}} {}\n",
