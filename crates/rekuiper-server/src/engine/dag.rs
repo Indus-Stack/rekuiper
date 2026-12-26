@@ -158,9 +158,38 @@ fn halt_graph_rule(
     st.last_exception = err_msg;
 }
 
-/// Validates configuration properties for native DAG operator nodes.
+/// Detects rules that run directly on the graph instead of the SQL worker.
+pub(crate) fn is_native_dag_rule(graph: &rekuiper_core::model::GraphDefinition) -> bool {
+    graph
+        .nodes
+        .values()
+        .any(|n| matches!(n.node_type.as_str(), "switch" | "rate_limit" | "watchdog"))
+        || graph
+            .topo
+            .edges
+            .values()
+            .any(|e| matches!(e, EdgeTargets::Multi(_)))
+}
+
+/// Validates configuration properties for native DAG nodes.
 pub fn validate_graph_nodes(graph: &GraphDefinition) -> Result<(), String> {
+    let native = is_native_dag_rule(graph);
     for (node_id, node) in &graph.nodes {
+        if native && node.node_category == "sink" {
+            for key in [
+                "confirmTimeoutMs",
+                "maxCacheAgeMs",
+                "maxCacheBytes",
+                "cacheFullPolicy",
+                "retryPolicy",
+            ] {
+                if node.props.contains_key(key) {
+                    return Err(format!(
+                        "Native DAG sink '{node_id}' does not support {key}"
+                    ));
+                }
+            }
+        }
         if node.node_category != "operator" {
             continue;
         }
