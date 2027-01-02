@@ -502,11 +502,77 @@ impl LatencyTracker {
     }
 }
 
+/// One bounded set of observations per configured destination. No topic,
+/// payload, remote address or dynamic error text becomes a metric label.
+#[derive(Debug, Default)]
+pub struct DeliveryStats {
+    pub online: std::sync::atomic::AtomicBool,
+    pub mqtt: std::sync::atomic::AtomicBool,
+    pub reconnects: std::sync::atomic::AtomicU64,
+    pub confirmed: std::sync::atomic::AtomicU64,
+    pub confirm_us: std::sync::atomic::AtomicU64,
+    pub ambiguous: std::sync::atomic::AtomicU64,
+    pub retransmits: std::sync::atomic::AtomicU64,
+    pub queued: std::sync::atomic::AtomicU64,
+    pub queue_bytes: std::sync::atomic::AtomicU64,
+    pub oldest_ms: std::sync::atomic::AtomicU64,
+    pub expired: std::sync::atomic::AtomicU64,
+    pub overflow: std::sync::atomic::AtomicU64,
+    pub corrupt: std::sync::atomic::AtomicU64,
+    pub retried: std::sync::atomic::AtomicU64,
+    pub exhausted: std::sync::atomic::AtomicU64,
+    pub replayed: std::sync::atomic::AtomicU64,
+    pub retry_failed: std::sync::atomic::AtomicU64,
+    pub branch_dropped: std::sync::atomic::AtomicU64,
+    pub branch_queued: std::sync::atomic::AtomicU64,
+    pub delivered: std::sync::atomic::AtomicU64,
+    pub failed: std::sync::atomic::AtomicU64,
+}
+
+impl DeliveryStats {
+    pub fn snapshot(&self) -> serde_json::Value {
+        use std::sync::atomic::Ordering::Relaxed;
+        let oldest = self.oldest_ms.load(Relaxed);
+        let age = if oldest == 0 {
+            0
+        } else {
+            (crate::contracts::clock::wall_time_millis() as u64).saturating_sub(oldest)
+        };
+        serde_json::json!({
+            "mqtt": self.mqtt.load(Relaxed),
+            "ready": self.online.load(Relaxed),
+            "oldest_age_ms":age,
+            "lag_records": self.queued.load(Relaxed).saturating_add(self.branch_queued.load(Relaxed)),
+            "reconnects": self.reconnects.load(Relaxed),
+            "confirmed": self.confirmed.load(Relaxed),
+            "confirm_us": self.confirm_us.load(Relaxed),
+            "ambiguous": self.ambiguous.load(Relaxed),
+            "retransmits": self.retransmits.load(Relaxed),
+            "queued": self.queued.load(Relaxed),
+            "queue_bytes": self.queue_bytes.load(Relaxed),
+            "expired": self.expired.load(Relaxed),
+            "overflow": self.overflow.load(Relaxed),
+            "corrupt": self.corrupt.load(Relaxed),
+            "retried": self.retried.load(Relaxed),
+            "exhausted": self.exhausted.load(Relaxed),
+            "replayed": self.replayed.load(Relaxed),
+            "retry_failed": self.retry_failed.load(Relaxed),
+            "branch_dropped": self.branch_dropped.load(Relaxed),
+            "branch_queued": self.branch_queued.load(Relaxed),
+            "delivered": self.delivered.load(Relaxed),
+            "failed": self.failed.load(Relaxed),
+        })
+    }
+}
+
 /// Per-rule atomic counters. Rule tasks hold an `Arc<RuleCounters>` cloned at
 /// spawn time, so the hot path never takes the global rules-map lock: counts
 /// are bumped lock-free and mirrored into the status snapshot.
 #[derive(Debug)]
 pub struct RuleCounters {
+    pub destinations: parking_lot::RwLock<Vec<Arc<DeliveryStats>>>,
+    pub mqtt_inputs: parking_lot::RwLock<std::collections::BTreeMap<String, String>>,
+    pub source_reconnects: std::sync::atomic::AtomicU64,
     pub source_in: Arc<std::sync::atomic::AtomicU64>,
     pub sink_out: std::sync::atomic::AtomicU64,
     pub exceptions: std::sync::atomic::AtomicU64,
@@ -528,6 +594,9 @@ pub struct RuleCounters {
 impl Default for RuleCounters {
     fn default() -> Self {
         Self {
+            destinations: Default::default(),
+            mqtt_inputs: Default::default(),
+            source_reconnects: Default::default(),
             source_in: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             sink_out: std::sync::atomic::AtomicU64::new(0),
             exceptions: std::sync::atomic::AtomicU64::new(0),
