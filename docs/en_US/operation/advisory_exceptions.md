@@ -1,6 +1,6 @@
-# Dependency advisory exceptions for 2026.12.1
+# Dependency advisory exceptions for 2027.1.0
 
-Reviewed: 29 November 2026. This patch upgrades bundled SQLite to 3.54.1, removing `RUSTSEC-2026-0459`, and replaces Rekuiper's direct Chrono use with Jiff. The remaining exceptions in `deny.toml` include an owner, dependency path, affected profiles, tracking issue, and 18 December 2026 review expiry. The daily audit fails when an exception expires.
+Reviewed: 2 January 2027. The workspace passes `cargo deny` with zero unreviewed advisories and zero yanked crates (`saa 5.7.0`, `serde_json 1.0.157`, `lapin 4.13.1`, `rustls 0.23.49`, `zstd 0.14.6`). The remaining transitive exceptions in `deny.toml` include an owner, dependency path, affected profiles, tracking issue, and `2027-01-17` review expiry. The daily audit fails when an exception expires.
 
 | Advisory | Remaining dependency and condition | Follow-up |
 | --- | --- | --- |

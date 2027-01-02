@@ -1256,77 +1256,6 @@ impl EdgeXCodec {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_edgex_decode_event() {
-        let json = r#"{
-            "apiVersion": "v3",
-            "id": "evt-123",
-            "deviceName": "Sensor01",
-            "profileName": "SensorProfile",
-            "sourceName": "Temperature",
-            "origin": 1700000000,
-            "readings": [
-                {
-                    "id": "r-1",
-                    "deviceName": "Sensor01",
-                    "resourceName": "Temperature",
-                    "valueType": "Float64",
-                    "value": "28.5"
-                },
-                {
-                    "id": "r-2",
-                    "deviceName": "Sensor01",
-                    "resourceName": "Status",
-                    "valueType": "String",
-                    "value": "NORMAL"
-                }
-            ]
-        }"#;
-
-        let mut out = Vec::new();
-        EdgeXCodec::decode(json.as_bytes(), None, &mut out).unwrap();
-        assert_eq!(out.len(), 1);
-        let record = &out[0];
-        assert_eq!(record.data.get("Temperature"), Some(&Value::from(28.5)));
-        assert_eq!(record.data.get("Status"), Some(&Value::from("NORMAL")));
-        let meta = record.data.get("__meta__").unwrap();
-        assert_eq!(meta.get("deviceName"), Some(&Value::from("Sensor01")));
-    }
-
-    #[test]
-    fn test_edgex_encode_event() {
-        let mut data = HashMap::new();
-        data.insert("Temperature".to_string(), Value::from(32.1));
-        data.insert("Alert".to_string(), Value::from("CRITICAL"));
-
-        let bytes = EdgeXCodec::encode(&data, "kuiper", "kuiperProfile", "rule1").unwrap();
-        let event: EdgeXEvent = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(event.device_name, "kuiper");
-        assert_eq!(event.source_name, "rule1");
-        assert_eq!(event.readings.len(), 2);
-    }
-
-    #[test]
-    fn test_json_field_mask_slicer() {
-        let mut fields = HashSet::new();
-        fields.insert("id".to_string());
-        fields.insert("temp".to_string());
-        let mask = JsonFieldMask::new(fields);
-
-        let json = br#"{"id": 101, "temp": 23.5, "unneeded1": "skip_me", "nested": {"a": [1,2,3]}, "error": "none"}"#;
-        let decoded = mask.decode_object(json).unwrap();
-        assert_eq!(decoded.get("id"), Some(&Value::from(101)));
-        assert_eq!(decoded.get("temp"), Some(&Value::from(23.5)));
-        assert_eq!(decoded.get("error"), Some(&Value::from("none")));
-        assert!(!decoded.contains_key("unneeded1"));
-        assert!(!decoded.contains_key("nested"));
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Schema-Guided Zero-Allocation JSON Field Slicer (Pillar 1)
 // ---------------------------------------------------------------------------
@@ -1652,5 +1581,76 @@ impl JsonlCodec {
             Value::Array(items) => Self::encode_records(items, require_objects),
             other => Self::encode_records(std::slice::from_ref(other), require_objects),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_edgex_decode_event() {
+        let json = r#"{
+            "apiVersion": "v3",
+            "id": "evt-123",
+            "deviceName": "Sensor01",
+            "profileName": "SensorProfile",
+            "sourceName": "Temperature",
+            "origin": 1700000000,
+            "readings": [
+                {
+                    "id": "r-1",
+                    "deviceName": "Sensor01",
+                    "resourceName": "Temperature",
+                    "valueType": "Float64",
+                    "value": "28.5"
+                },
+                {
+                    "id": "r-2",
+                    "deviceName": "Sensor01",
+                    "resourceName": "Status",
+                    "valueType": "String",
+                    "value": "NORMAL"
+                }
+            ]
+        }"#;
+
+        let mut out = Vec::new();
+        EdgeXCodec::decode(json.as_bytes(), None, &mut out).unwrap();
+        assert_eq!(out.len(), 1);
+        let record = &out[0];
+        assert_eq!(record.data.get("Temperature"), Some(&Value::from(28.5)));
+        assert_eq!(record.data.get("Status"), Some(&Value::from("NORMAL")));
+        let meta = record.data.get("__meta__").unwrap();
+        assert_eq!(meta.get("deviceName"), Some(&Value::from("Sensor01")));
+    }
+
+    #[test]
+    fn test_edgex_encode_event() {
+        let mut data = HashMap::new();
+        data.insert("Temperature".to_string(), Value::from(32.1));
+        data.insert("Alert".to_string(), Value::from("CRITICAL"));
+
+        let bytes = EdgeXCodec::encode(&data, "kuiper", "kuiperProfile", "rule1").unwrap();
+        let event: EdgeXEvent = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(event.device_name, "kuiper");
+        assert_eq!(event.source_name, "rule1");
+        assert_eq!(event.readings.len(), 2);
+    }
+
+    #[test]
+    fn test_json_field_mask_slicer() {
+        let mut fields = HashSet::new();
+        fields.insert("id".to_string());
+        fields.insert("temp".to_string());
+        let mask = JsonFieldMask::new(fields);
+
+        let json = br#"{"id": 101, "temp": 23.5, "unneeded1": "skip_me", "nested": {"a": [1,2,3]}, "error": "none"}"#;
+        let decoded = mask.decode_object(json).unwrap();
+        assert_eq!(decoded.get("id"), Some(&Value::from(101)));
+        assert_eq!(decoded.get("temp"), Some(&Value::from(23.5)));
+        assert_eq!(decoded.get("error"), Some(&Value::from("none")));
+        assert!(!decoded.contains_key("unneeded1"));
+        assert!(!decoded.contains_key("nested"));
     }
 }

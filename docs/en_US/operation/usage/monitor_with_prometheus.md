@@ -139,7 +139,7 @@ docker run -d \
   -p 127.0.0.1:20499:20499 \
   -e REKUIPER_UI_PASSWORD="$REKUIPER_UI_PASSWORD" \
   -e KUIPER__BASIC__PROMETHEUS=true \
-  indusstack/rekuiper:2026.12.1
+  indusstack/rekuiper:2027.1.0
 ```
 
 The server exposes raw Prometheus metrics on `http://localhost:20499/metrics`.

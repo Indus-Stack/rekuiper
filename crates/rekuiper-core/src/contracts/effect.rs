@@ -25,12 +25,20 @@ impl TryFrom<String> for EffectId {
     }
 }
 
+impl std::str::FromStr for EffectId {
+    type Err = InvalidId;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        validate_effect_id(value)?;
+        Ok(Self(value.to_owned()))
+    }
+}
+
 impl TryFrom<&str> for EffectId {
     type Error = InvalidId;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        validate_effect_id(value)?;
-        Ok(Self(value.to_owned()))
+        value.parse()
     }
 }
 

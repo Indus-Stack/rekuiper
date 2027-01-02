@@ -42,21 +42,30 @@ fn tls_acceptor(cert_name: &str, key_name: &str, client_ca_name: Option<&str>) -
     let certs = load_certs(cert_name);
     let key = load_key(key_name);
 
+    #[allow(deprecated)]
+    let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
     let server_config = if let Some(ca) = client_ca_name {
         let ca_certs = load_certs(ca);
         let mut client_roots = RootCertStore::empty();
         for c in ca_certs {
             client_roots.add(c).unwrap();
         }
-        let client_verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
-            .build()
-            .unwrap();
-        ServerConfig::builder()
+        let client_verifier = WebPkiClientVerifier::builder_with_provider(
+            Arc::new(client_roots),
+            Arc::clone(&provider),
+        )
+        .build()
+        .unwrap();
+        ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_client_cert_verifier(client_verifier)
             .with_single_cert(certs, key)
             .unwrap()
     } else {
-        ServerConfig::builder()
+        ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(certs, key)
             .unwrap()

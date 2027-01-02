@@ -108,12 +108,20 @@ impl TryFrom<String> for ContentChecksum {
     }
 }
 
+impl std::str::FromStr for ContentChecksum {
+    type Err = InvalidChecksum;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        validate_checksum(value)?;
+        Ok(Self(value.to_owned()))
+    }
+}
+
 impl TryFrom<&str> for ContentChecksum {
     type Error = InvalidChecksum;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        validate_checksum(value)?;
-        Ok(Self(value.to_owned()))
+        value.parse()
     }
 }
 

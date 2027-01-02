@@ -464,8 +464,15 @@ pub fn build_tls_configuration(config: &MqttConfig) -> Result<rumqttc::TlsConfig
         _ => None,
     };
 
+    // Ring crypto provider is intentionally selected across the workspace to keep builds free of aws-lc-rs native toolchains.
+    #[allow(deprecated)]
+    let provider = Arc::new(rumqttc::tokio_rustls::rustls::crypto::ring::default_provider());
+    let base_builder = rumqttc::tokio_rustls::rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .context("Failed to configure TLS protocol versions")?;
+
     if config.insecure_skip_verify {
-        let builder = rumqttc::tokio_rustls::rustls::ClientConfig::builder()
+        let builder = base_builder
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(NoVerifyServerCert));
         let client_config = match client_auth {
@@ -477,8 +484,7 @@ pub fn build_tls_configuration(config: &MqttConfig) -> Result<rumqttc::TlsConfig
         Ok(rumqttc::TlsConfiguration::Rustls(Arc::new(client_config)))
     } else {
         let root_store = build_root_cert_store(ca_bytes.as_deref())?;
-        let builder = rumqttc::tokio_rustls::rustls::ClientConfig::builder()
-            .with_root_certificates(root_store);
+        let builder = base_builder.with_root_certificates(root_store);
         let client_config = match client_auth {
             Some((certs, key)) => builder
                 .with_client_auth_cert(certs, key)

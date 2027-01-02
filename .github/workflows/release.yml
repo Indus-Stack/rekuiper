@@ -41,9 +41,6 @@ jobs:
           fi
           MANIFEST_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           EXPECTED_TAG="v${MANIFEST_VERSION}"
-          if [[ "$MANIFEST_VERSION" =~ ^[0-9]{4}\.[0-9]{1,2}\.0$ ]]; then
-            EXPECTED_TAG="v${MANIFEST_VERSION%.0}"
-          fi
           if [ "$RELEASE_TAG" != "$EXPECTED_TAG" ]; then
             echo "Release tag must match Cargo.toml version: $EXPECTED_TAG"
             exit 1
