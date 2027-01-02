@@ -1,3 +1,40 @@
+//! # rekuiper-server
+//!
+//! Embeddable Axum REST control plane, streaming execution engine, declarative
+//! GitOps reconciler, edge fleet agent, and Prometheus metrics server for
+//! [rekuiper](https://rekuiper.indramqtt.com).
+//!
+//! ## Modules
+//!
+//! - [`routes`]: Axum router builder ([`routes::create_router`]), shared
+//!   [`routes::AppState`], live rule-test SSE router, and Prometheus handler.
+//! - [`handlers`]: HTTP endpoints compatible with the LF Edge eKuiper REST API.
+//! - [`engine`]: Rule worker orchestration, SQL evaluation, window execution,
+//!   lookup caches, and resilient sink delivery.
+//! - [`declarative`]: Declarative manifest reconciliation, hot-reload watcher,
+//!   and watchdog rollback.
+//! - [`sink_cache`]: Fingerprinted in-memory and disk-backed retry caches.
+//! - [`agent`] & [`fleet`]: Outbound edge tunnel agent and fleet registry.
+//! - [`secrets`]: Secret substitution and credential redaction helpers.
+//!
+//! ## Example
+//!
+//! ```rust,no_run
+//! use rekuiper_conf::KuiperConfig;
+//! use rekuiper_server::{start_server_with_options, ServerOptions};
+//!
+//! # #[tokio::main]
+//! # async fn main() -> anyhow::Result<()> {
+//! let config = KuiperConfig::default();
+//! let options = ServerOptions {
+//!     declarative_path: Some("pipelines.yaml".into()),
+//!     declarative_watch: true,
+//!     ..Default::default()
+//! };
+//! start_server_with_options(config, "2027.1.1".to_string(), options).await
+//! # }
+//! ```
+
 #![recursion_limit = "256"]
 
 pub mod agent;

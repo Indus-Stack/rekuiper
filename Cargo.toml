@@ -14,14 +14,13 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "2027.1.0"
+version = "2027.1.1"
 edition = "2021"
 authors = ["I-Dacs Labs <measure@i-dacs.com>", "rekuiper contributors"]
 license = "MIT OR Apache-2.0"
 description = "Single-binary Rust MQTT rule engine and streaming SQL processor for edge gateways."
 repository = "https://github.com/Indus-Stack/rekuiper"
 homepage = "https://rekuiper.indramqtt.com"
-documentation = "https://rekuiper.indramqtt.com"
 readme = "README.md"
 keywords = ["mqtt", "rule-engine", "sql", "stream-processing", "iot"]
 categories = ["network-programming", "database", "embedded", "asynchronous"]
@@ -69,13 +68,13 @@ boa_engine = "0.22"
 yamux = "0.14"
 
 # Internal crate dependencies
-rekuiper-core = { path = "crates/rekuiper-core", version = "2027.1.0" }
-rekuiper-sql = { path = "crates/rekuiper-sql", version = "2027.1.0" }
-rekuiper-conf = { path = "crates/rekuiper-conf", version = "2027.1.0" }
-rekuiper-connectors = { path = "crates/rekuiper-connectors", version = "2027.1.0" }
-rekuiper-server = { path = "crates/rekuiper-server", version = "2027.1.0" }
-kuiperd = { path = "crates/kuiperd", version = "2027.1.0" }
-rule-engine = { path = "crates/rule-engine", version = "2027.1.0" }
+rekuiper-core = { path = "crates/rekuiper-core", version = "2027.1.1" }
+rekuiper-sql = { path = "crates/rekuiper-sql", version = "2027.1.1" }
+rekuiper-conf = { path = "crates/rekuiper-conf", version = "2027.1.1" }
+rekuiper-connectors = { path = "crates/rekuiper-connectors", version = "2027.1.1" }
+rekuiper-server = { path = "crates/rekuiper-server", version = "2027.1.1" }
+kuiperd = { path = "crates/kuiperd", version = "2027.1.1" }
+rule-engine = { path = "crates/rule-engine", version = "2027.1.1" }
 
 [profile.release]
 opt-level = 3

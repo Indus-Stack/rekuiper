@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2027.1.1] - 2027-01-02
+
+### Docs
+- **crates.io package documentation**: Add dedicated `README.md` guides to all seven crates that previously lacked package-level descriptions (`rekuiper-conf`, `rekuiper-core`, `rekuiper-sql`, `rekuiper-connectors`, `rekuiper-server`, `kuiperd`, `rekuiper-cli`), and update `rule-engine` and `ruleengine` READMEs with accurate binary tables and API links.
+- **docs.rs API reference links**: Remove the redundant workspace `documentation` URL override so `crates.io` links every library crate's **Documentation** button directly to `https://docs.rs/<crate>` (and `ruleengine` to `https://docs.rs/rule-engine`) while keeping **Homepage** pointed at `https://rekuiper.indramqtt.com`.
+- **Rustdoc crate guides and compile-tested examples**: Add crate-level `//!` module guides, feature tables, `[package.metadata.docs.rs]` build metadata, and compile-checked doc-test examples to all eight library crates.
+
 ## [2027.1.0] - 2027-01-02
 
 ### Added

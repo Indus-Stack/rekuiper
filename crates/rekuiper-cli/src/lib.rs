@@ -1,3 +1,34 @@
+//! # rekuiper-cli
+//!
+//! Command-line client (`kuiper` and `rekuiper`) and offline manifest
+//! validation library for [rekuiper](https://rekuiper.indramqtt.com).
+//!
+//! ## Overview
+//!
+//! - [`Cli`] & [`Commands`]: `clap`-powered CLI grammar supporting stream,
+//!   table, rule, schema, script, plugin, import/export, DLQ error, and live
+//!   `top` telemetry commands.
+//! - [`run_cli`]: Async entrypoint executed by the `kuiper` and `rekuiper` binaries.
+//! - [`validate_manifest_with_plans`]: Runs offline structural SQL validation
+//!   and typed execution planning on a [`rekuiper_core::model::DeclarativeManifest`].
+//!
+//! ## Example
+//!
+//! ```rust,no_run
+//! use rekuiper_cli::validate_manifest_with_plans;
+//! use rekuiper_core::model::DeclarativeManifest;
+//!
+//! fn check(manifest: &DeclarativeManifest) -> Result<(), Vec<serde_json::Value>> {
+//!     let (summary, plans) = validate_manifest_with_plans(manifest)?;
+//!     println!(
+//!         "Validated {} streams and {} rule plans",
+//!         summary.streams_count,
+//!         plans.len()
+//!     );
+//!     Ok(())
+//! }
+//! ```
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::{json, Value};

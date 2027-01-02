@@ -1,3 +1,44 @@
+//! # rekuiper-conf
+//!
+//! Configuration loading, schema types, and environment override helpers for
+//! [rekuiper](https://rekuiper.indramqtt.com).
+//!
+//! ## Overview
+//!
+//! `rekuiper-conf` reads `rekuiper.yaml` (or LF Edge eKuiper `kuiper.yaml`)
+//! from a configured directory via [`PathConfig::load_config`], validates that
+//! `basic:` keys are properly nested, and merges structured environment
+//! variable overrides (`REKUIPER__<SECTION>__<KEY>` and
+//! `KUIPER__<SECTION>__<KEY>`).
+//!
+//! ## Example
+//!
+//! ```rust
+//! use rekuiper_conf::{apply_env_overrides_from_iter, KuiperConfig};
+//!
+//! let mut config = KuiperConfig::default();
+//! apply_env_overrides_from_iter(
+//!     &mut config,
+//!     [
+//!         ("REKUIPER__BASIC__REST_PORT".to_string(), "9090".to_string()),
+//!         ("REKUIPER__BASIC__PROMETHEUS".to_string(), "true".to_string()),
+//!         ("REKUIPER__STORE__TYPE".to_string(), "memory".to_string()),
+//!     ],
+//! );
+//!
+//! assert_eq!(config.basic.rest_port, 9090);
+//! assert!(config.basic.prometheus);
+//! assert_eq!(config.store.r#type, "memory");
+//! ```
+//!
+//! ## Main Types
+//!
+//! - [`KuiperConfig`] (also aliased as [`RekuiperConfig`]): root configuration document.
+//! - [`BasicConfig`]: network listeners, authentication, CORS, Prometheus, fleet, and Web UI settings.
+//! - [`StoreConfig`]: embedded metadata store backend (`sqlite` or `memory`).
+//! - [`PathConfig`]: resolves `etc`, `data`, and `log` paths and loads configuration from disk.
+//! - [`apply_env_overrides`] / [`apply_env_overrides_from_iter`]: merges environment overrides.
+
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

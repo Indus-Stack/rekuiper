@@ -1,3 +1,16 @@
+# Release Notes - rekuiper v2027.1.1
+
+`rekuiper` v2027.1.1 adds complete `crates.io` package guides and full `docs.rs` API documentation across every published crate in the workspace.
+
+Key changes:
+- **Direct `docs.rs` API documentation**: Removed the workspace-level `documentation` URL override so clicking **Documentation** on `crates.io` opens `https://docs.rs/<crate>` for each library crate (and `https://docs.rs/rule-engine` for the `ruleengine` binary alias), while **Homepage** continues to link to `https://rekuiper.indramqtt.com`. Also eliminated Cargo's `package.homepage is redundant with package.documentation` warnings.
+- **Detailed crate `README.md` pages on `crates.io`**: Added crate-specific `README.md` documentation with installation snippets, usage examples, configuration tables, and ecosystem links to `rekuiper-conf`, `rekuiper-core`, `rekuiper-sql`, `rekuiper-connectors`, `rekuiper-server`, `kuiperd`, and `rekuiper-cli`, and updated `rule-engine` and `ruleengine`.
+- **Crate-level rustdoc & verified doc-tests**: Added `//!` crate overviews, module maps, feature-flag tables, `[package.metadata.docs.rs]` metadata, and compile-tested examples across all eight library crates, verified with `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` and `cargo test --doc --workspace`.
+
+Public tag: `v2027.1.1`. Docker image: `indusstack/rekuiper:2027.1.1` (plus `latest`). Cargo crates use version `2027.1.1`. Helm chart: `deploy/chart/rekuiper` (`version: 1.5.4`, `appVersion: 2027.1.1`).
+
+---
+
 # Release Notes - rekuiper v2027.1.0
 
 `rekuiper` v2027.1.0 improves multi-rule routing performance, reduces MQTT startup latency and broker-outage loss, and updates workspace and CI dependencies with zero active advisory errors.

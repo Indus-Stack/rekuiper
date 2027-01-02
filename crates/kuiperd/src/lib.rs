@@ -1,3 +1,23 @@
+//! # kuiperd
+//!
+//! Single-binary edge stream processing daemon for
+//! [rekuiper](https://rekuiper.indramqtt.com), built as a drop-in Rust
+//! replacement for LF Edge eKuiper (`kuiperd`).
+//!
+//! Installing this crate provides both the `kuiperd` and `rekuiperd`
+//! executables. As a library, it exposes CLI argument parsing ([`Args`],
+//! [`Commands`]), configuration scaffolding ([`scaffold_config`]), and the
+//! daemon entrypoint ([`run_daemon`]).
+//!
+//! ## Example
+//!
+//! ```rust,no_run
+//! #[tokio::main]
+//! async fn main() -> anyhow::Result<()> {
+//!     kuiperd::run_daemon().await
+//! }
+//! ```
+
 // The musl allocator serializes concurrent allocations behind one lock, which
 // capped multi-core throughput. See docs/en_US/operation/memory_allocator.md.
 #[cfg(unix)]
