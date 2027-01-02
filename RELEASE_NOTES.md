@@ -1,6 +1,6 @@
-# Release Notes - rekuiper v2027.1
+# Release Notes - rekuiper v2027.1.0
 
-`rekuiper` v2027.1 improves multi-rule routing performance, reduces MQTT startup latency and broker-outage loss, and updates workspace and CI dependencies with zero active advisory errors.
+`rekuiper` v2027.1.0 improves multi-rule routing performance, reduces MQTT startup latency and broker-outage loss, and updates workspace and CI dependencies with zero active advisory errors.
 
 Key changes:
 - **Indexed stream routing & fast-path batching**: `StreamBus` now indexes equality predicates across subscribers and delivers single-subscriber batches without cloning records or allocating per-subscriber lists. In local A/B verification against `v2026.12.1` at 500 rules (10,000 msg/s), CPU time dropped by 23.8%, p99 latency dropped by 47%, and message loss dropped from 0.30% to 0.00%.
@@ -8,7 +8,7 @@ Key changes:
 - **TLS & dependency updates**: MQTT PEM parsing now uses `rustls-pki-types` directly. Updated `serde_json`, `serde`, `pin-project-lite`, `saa` (replacing yanked crates), `lapin 4.13.1`, `rustls 0.23.49`, `tokio-rustls 0.26.6`, `zstd 0.14.6`, `parking_lot 0.13.0`, `toml 1.2`, `yamux 0.14.1`, and `rekuiper-mcp` Alpine `3.25`. Remaining upstream transitive exceptions (Chrono via Arrow/Parquet/rskafka and `rumqttc` WebPKI/PEM) are constrained through `2027-01-17` in [advisory exceptions](docs/en_US/operation/advisory_exceptions.md).
 - **December 2026 MQTT benchmarks**: Published the audited multi-engine MQTT benchmark report and comparison guides in the documentation site (results remain labeled against the measured `2026.12.1` build).
 
-Public tag: `v2027.1`. Docker image: `indusstack/rekuiper:2027.1` (plus `latest`). Cargo crates use the SemVer-compatible version `2027.1.0`. Helm chart: `deploy/chart/rekuiper` (`version: 1.5.3`, `appVersion: 2027.1`).
+Public tag: `v2027.1.0`. Docker image: `indusstack/rekuiper:2027.1.0` (plus `latest`). Cargo crates use version `2027.1.0`. Helm chart: `deploy/chart/rekuiper` (`version: 1.5.3`, `appVersion: 2027.1.0`).
 
 ---
 
