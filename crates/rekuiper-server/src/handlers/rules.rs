@@ -305,6 +305,13 @@ pub async fn get_rule_status(State(state): State<AppState>, Path(name): Path<Str
     if let Some(status) = state.rule_manager.get_rule_status(&name) {
         let mut val = serde_json::to_value(&status).unwrap_or(Value::Null);
         if let Value::Object(ref mut map) = val {
+            if let Some(counters) = state.rule_manager.rule_counters(&name) {
+                if let Some(info) =
+                    crate::engine::execution::status(&counters, status.status == "running")
+                {
+                    map.insert("execution".into(), info);
+                }
+            }
             map.insert(
                 "last_exception".to_string(),
                 Value::String(status.last_exception.clone()),
@@ -652,6 +659,7 @@ pub fn validate_rule_options(options: &Option<HashMap<String, Value>>) -> Result
     let Some(opts) = options else {
         return Ok(());
     };
+    crate::engine::execution::validate(opts)?;
     for (k, v) in opts {
         match k.as_str() {
             "qos" => {
@@ -1389,6 +1397,7 @@ pub async fn validate_rule(
             }
             Json(json!({
                 "sources": [stmt.from],
+                "execution": crate::engine::execution::plan(&stmt, rule.options.as_ref()),
                 "valid": true,
                 "plan": report,
                 "effective_guarantees": report.effective_guarantees,
@@ -1469,6 +1478,7 @@ pub async fn get_rule_explain(State(state): State<AppState>, Path(name): Path<St
     Json(json!({
         "rule": name,
         "source": select_stmt.from,
+        "execution": crate::engine::execution::plan(&select_stmt, rule.options.as_ref()),
         "projection": select_stmt.fields.iter().map(expr_to_string).collect::<Vec<_>>(),
         "filter": select_stmt.where_clause.as_ref().map(expr_to_string),
         "window": select_stmt.window.as_ref().map(window_to_string),

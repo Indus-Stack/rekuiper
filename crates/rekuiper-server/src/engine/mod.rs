@@ -2,6 +2,9 @@ pub mod barrier_alignment;
 pub mod batching;
 pub mod dag;
 pub mod dlq;
+pub(crate) mod execution;
+#[cfg(test)]
+mod execution_bench;
 pub mod joins;
 pub mod lookup_runtime;
 pub mod operators;
@@ -825,7 +828,24 @@ pub(crate) fn spawn_rule_task(
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
 
+    let execution = execution::plan(&select_stmt, rule_options.as_ref());
+    {
+        let mut stats = loop_counters.execution.write();
+        *stats = Default::default();
+        stats.plan = Some(serde_json::json!(&execution));
+    }
     let handle = match window {
+        None if execution.max_lanes > 1 => tokio::spawn(execution::run(
+            execution,
+            loop_counters,
+            loop_running,
+            select_stmt,
+            rx,
+            sink_tx,
+            send_error,
+            dlq_router.clone(),
+            bus_pred_exhaustive,
+        )),
         None => tokio::spawn(run_stateless_rule(
             loop_counters,
             loop_running,
