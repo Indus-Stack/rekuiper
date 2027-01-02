@@ -12,6 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2027.1.0] - 2027-01-02
+
+### Added
+- **Indexed stream predicate routing**: Index equality predicates on `StreamBus` topics and add a zero-allocation, zero-clone fast path for single-subscriber batch delivery (`rekuiper-core`). Improves multi-rule fanout efficiency and eliminates message loss under high rule counts.
+
+### Fixed
+- **MQTT startup latency and reconnect recovery**: Connect MQTT sinks at rule activation rather than waiting for the first message, and use jittered short retries (25-49 ms) for recently healthy MQTT sessions during brief broker outages.
+- **Declarative SQL source attachment**: Attach stream sources when activating declarative SQL rules.
+- **MQTT PEM parsing**: Parse client certificates and private keys with `rustls-pki-types` directly and test native-root mTLS reconnect paths.
+- **Rust 1.101 compatibility**: Implement `FromStr` alongside `TryFrom<&str>` on core contract IDs and checksums, use explicit `ClientConfig::builder_with_provider` / `ServerConfig::builder_with_provider` for `rustls 0.23.49`, and move codec unit tests to the end of the module.
+
+### Security
+- Update `serde_json` (`1.0.157`), `serde` (`1.0.230`), `pin-project-lite` (`0.2.19`), and `saa` (`5.7.0`) to resolve security advisories and replace yanked crates in `Cargo.lock`.
+- Upgrade `tokio-rustls` (`0.26.6`), `rustls` (`0.23.49`), `zstd` (`0.14.6`), `lapin` (`4.13.1`), `parking_lot` (`0.13.0`), `toml` (`1.2.3+spec-1.1.0`), `yamux` (`0.14.1`), and `rekuiper-mcp` Alpine base image (`3.25`).
+- Constrain the temporary 30-day dependency exceptions for transitive Chrono and `rumqttc` paths through `2027-01-17`.
+
+### Docs
+- Publish December 2026 MQTT rule-engine benchmark comparisons and repair documentation links and Vercel build routing.
+
 ## [2026.12.1]
 
 ### Security

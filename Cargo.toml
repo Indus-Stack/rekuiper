@@ -14,7 +14,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "2026.12.1"
+version = "2027.1.0"
 edition = "2021"
 authors = ["I-Dacs Labs <measure@i-dacs.com>", "rekuiper contributors"]
 license = "MIT OR Apache-2.0"
@@ -69,13 +69,13 @@ boa_engine = "0.22"
 yamux = "0.14"
 
 # Internal crate dependencies
-rekuiper-core = { path = "crates/rekuiper-core", version = "2026.12.1" }
-rekuiper-sql = { path = "crates/rekuiper-sql", version = "2026.12.1" }
-rekuiper-conf = { path = "crates/rekuiper-conf", version = "2026.12.1" }
-rekuiper-connectors = { path = "crates/rekuiper-connectors", version = "2026.12.1" }
-rekuiper-server = { path = "crates/rekuiper-server", version = "2026.12.1" }
-kuiperd = { path = "crates/kuiperd", version = "2026.12.1" }
-rule-engine = { path = "crates/rule-engine", version = "2026.12.1" }
+rekuiper-core = { path = "crates/rekuiper-core", version = "2027.1.0" }
+rekuiper-sql = { path = "crates/rekuiper-sql", version = "2027.1.0" }
+rekuiper-conf = { path = "crates/rekuiper-conf", version = "2027.1.0" }
+rekuiper-connectors = { path = "crates/rekuiper-connectors", version = "2027.1.0" }
+rekuiper-server = { path = "crates/rekuiper-server", version = "2027.1.0" }
+kuiperd = { path = "crates/kuiperd", version = "2027.1.0" }
+rule-engine = { path = "crates/rule-engine", version = "2027.1.0" }
 
 [profile.release]
 opt-level = 3

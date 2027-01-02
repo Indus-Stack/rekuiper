@@ -26,7 +26,7 @@ Example response:
 ```json
 {
   "product": "rekuiper",
-  "version": "2026.12.1",
+  "version": "2027.1.0",
   "commit": "unknown",
   "os": "linux",
   "arch": "amd64",

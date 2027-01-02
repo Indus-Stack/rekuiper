@@ -1,5 +1,5 @@
 BIN_DIR ?= bin
-VERSION ?= 2026.12
+VERSION ?= 2027.1
 
 .PHONY: all
 all: build

@@ -74,12 +74,20 @@ macro_rules! logical_id {
             }
         }
 
+        impl std::str::FromStr for $name {
+            type Err = InvalidId;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                $validate(value)?;
+                Ok(Self(value.to_owned()))
+            }
+        }
+
         impl TryFrom<&str> for $name {
             type Error = InvalidId;
 
             fn try_from(value: &str) -> Result<Self, Self::Error> {
-                $validate(value)?;
-                Ok(Self(value.to_owned()))
+                value.parse()
             }
         }
 
