@@ -539,7 +539,7 @@ pub async fn unpersist_config_entry(
 }
 
 /// Reload persisted connection/source/sink configs at daemon startup, ahead
-/// of [`restore_running_rules`].
+/// of [`crate::routes::restore_running_rules`].
 pub async fn load_config_maps(state: &AppState) -> anyhow::Result<()> {
     let Some(kv) = state.kv.as_ref() else {
         return Ok(());

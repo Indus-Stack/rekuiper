@@ -41,14 +41,14 @@ pub enum Expr {
     /// Postfix index: `arr[0]`, `arr[-1]`, `obj["k"]`. Zero-based for
     /// arrays (negative counts back from the end); a string index on an
     /// object is a field lookup. Mirrors
-    /// https://ekuiper.org/docs/en/latest/sqls/json_expr.html#index-expression.
+    /// <https://ekuiper.org/docs/en/latest/sqls/json_expr.html#index-expression>.
     Index {
         base: Box<Expr>,
         index: Box<Expr>,
     },
     /// Postfix slice: `arr[from:to)` (end-exclusive, negatives from the
     /// end, omitted bound means array start/end). Mirrors
-    /// https://ekuiper.org/docs/en/latest/sqls/json_expr.html#slicing.
+    /// <https://ekuiper.org/docs/en/latest/sqls/json_expr.html#slicing>.
     Slice {
         base: Box<Expr>,
         lo: Option<Box<Expr>>,

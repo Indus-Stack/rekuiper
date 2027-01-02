@@ -1,17 +1,26 @@
 //! # rule-engine
 //!
-//! High-performance edge stream processing engine and streaming SQL rule engine in Rust.
+//! Umbrella library and daemon binary for [rekuiper](https://rekuiper.indramqtt.com),
+//! a high-performance edge stream processing engine and streaming SQL rule
+//! engine written in Rust.
 //!
-//! ## Embedding in Your Own Application
+//! ## Re-exported Modules
 //!
-//! You can embed `rule-engine` or its streaming SQL engine directly in your Rust project:
+//! - [`core`] (`rekuiper_core`): [`core::StreamBus`], [`core::StreamRecord`],
+//!   KV storage, reliability queues, and rule/stream managers.
+//! - [`sql`] (`rekuiper_sql`): [`sql::Parser`], [`sql::Evaluator`], static
+//!   validator, and typed query planner.
+//! - Daemon primitives re-exported at the crate root from `kuiperd`
+//!   ([`run_daemon`], [`scaffold_config`], [`Args`], [`Commands`]).
+//!
+//! ## Installation
 //!
 //! ```toml
 //! [dependencies]
-//! rule-engine = "2027.1.0"
+//! rule-engine = "2027.1.1"
 //! ```
 //!
-//! ### Using the Streaming SQL Engine
+//! ## Embedding the Streaming SQL Parser
 //!
 //! ```rust
 //! use rule_engine::sql::Parser;
@@ -20,6 +29,7 @@
 //! let sql = "SELECT temperature * 1.8 + 32 AS temp_f FROM sensor WHERE temperature > 20";
 //! let mut parser = Parser::new(sql);
 //! let stmt = parser.parse_select()?;
+//! assert_eq!(stmt.from, "sensor");
 //! # Ok(())
 //! # }
 //! ```

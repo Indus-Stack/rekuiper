@@ -64,7 +64,7 @@ pub fn evict_sql_pool(url: &str) {
 /// polling source). Accepts both the native rekuiper shape (`url`/`table`)
 /// and the documented eKuiper plugin shape (`dburl`,
 /// `templateSqlQueryCfg`/`internalSqlQueryCfg`; see
-/// https://ekuiper.org/docs/en/latest/guide/sources/plugin/sql.html).
+/// <https://ekuiper.org/docs/en/latest/guide/sources/plugin/sql.html>).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SqlConnectorConfig {

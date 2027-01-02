@@ -1,3 +1,40 @@
+//! # rekuiper-connectors
+//!
+//! Async sources, sinks, lookup connectors, codecs, and data templates for
+//! [rekuiper](https://rekuiper.indramqtt.com).
+//!
+//! ## Connector Families
+//!
+//! - **Brokers & Messaging**: [`mqtt`], [`kafka`], [`rabbitmq`], [`zmq`], [`websocket`], [`memory`].
+//! - **Databases & Time-Series**: [`sql`] (SQLite / PostgreSQL), [`redis`], [`influx`], [`tdengine`], [`iotdb`].
+//! - **HTTP, Files & Media**: [`http`], [`mod@file`], [`parquet_io`], [`image_sink`], [`video`], [`simulator`].
+//! - **Industrial & Observability** (feature-gated, enabled by default): `modbus`, `opcua`, `otlp`.
+//! - **Utilities**: [`codec`], [`data_template`], [`scheduling`], [`secrets`].
+//!
+//! ## Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | :--- | :---: | :--- |
+//! | `modbus` | Yes | Enables Modbus TCP industrial source connector. |
+//! | `opcua` | Yes | Enables OPC UA industrial source connector. |
+//! | `otlp` | Yes | Enables OpenTelemetry OTLP connector. |
+//!
+//! ## Example
+//!
+//! ```rust
+//! use rekuiper_connectors::{apply_data_template, is_connector_compiled};
+//! use serde_json::json;
+//!
+//! assert!(is_connector_compiled("mqtt"));
+//!
+//! let mut data = serde_json::Map::new();
+//! data.insert("device".to_string(), json!("valve-04"));
+//! data.insert("pressure".to_string(), json!(41.2));
+//!
+//! let rendered = apply_data_template("device={{.device}} pressure={{.pressure}}", &data);
+//! assert_eq!(rendered, "device=valve-04 pressure=41.2");
+//! ```
+
 use anyhow::Result;
 use async_trait::async_trait;
 use rekuiper_core::model::StreamRecord;
