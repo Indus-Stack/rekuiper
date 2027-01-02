@@ -56,14 +56,16 @@ Set `REKUIPER_UI_PASSWORD` to a unique password of at least 16 characters before
 
 ---
 
-## Enterprise Features
+## Built-in Open-Source Capabilities
+
+Every feature in `rekuiper` is 100% free and open-source under `MIT OR Apache-2.0`, with no paid tiers, proprietary editions, or feature paywalls.
 
 ### 1. Vector Database & Similarity Search
 Perform vector similarity calculations directly in SQL queries:
 - `cosine_similarity(vec1, vec2)`: Calculates cosine similarity between numeric vectors (-1.0 to 1.0).
 - `vector_l2(vec1, vec2)`: Calculates Euclidean distance between points.
 - `vector_dot(vec1, vec2)`: Computes the inner dot product.
-- `vector_match(query_vec, candidate_array, top_k)`: Returns the top $K$ nearest vectors ordered by similarity.
+- `vector_match(query_vec, candidate_array, top_k)`: Returns the top `K` nearest vectors ordered by similarity.
 - **SQL Similarity Predicates**: Filter streams with threshold clauses like `WHERE cosine_similarity(v1, v2) > 0.85`.
 
 ### 2. Native RabbitMQ (AMQP 0-9-1) Connector
@@ -183,6 +185,8 @@ Official images support:
 
 ## Links
 
+- **Documentation**: [https://rekuiper.indramqtt.com](https://rekuiper.indramqtt.com)
+- **Rust API Docs**: [https://docs.rs/rule-engine](https://docs.rs/rule-engine)
 - **GitHub Repository**: [https://github.com/Indus-Stack/rekuiper](https://github.com/Indus-Stack/rekuiper)
 - **Releases & Binary Downloads**: [https://github.com/Indus-Stack/rekuiper/releases](https://github.com/Indus-Stack/rekuiper/releases)
 - **Model Context Protocol Guide**: [crates/rekuiper-mcp](https://github.com/Indus-Stack/rekuiper/tree/main/crates/rekuiper-mcp)
